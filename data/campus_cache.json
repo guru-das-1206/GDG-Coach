@@ -1,0 +1,197 @@
+{
+  "roadmap:naps apprenticeship in it sector||ai usage(beginner)": {
+    "value": {
+      "roadmap": {
+        "summary": "Hello dear student, I am so pleased to support your journey into the IT sector through the NAPS apprenticeship program. We will take this step-by-step to build your confidence and technical foundation in a truly meaningful way.",
+        "exam_duration_minutes": 60,
+        "topics": [
+          "Computer Fundamentals",
+          "Basic Networking Concepts",
+          "Operating Systems (Windows/Linux)",
+          "Introduction to IT Security",
+          "Professional Communication and Ethics"
+        ],
+        "gaps": [
+          {
+            "skill": "Generative AI Literacy",
+            "why": "Understanding the responsible use of AI tools is essential for modern productivity, and as a beginner, you need to learn to use them as assistants rather than shortcuts.",
+            "priority": "High"
+          }
+        ],
+        "roadmap": [
+          {
+            "week": 1,
+            "focus": "Hardware and OS Basics",
+            "tasks": [
+              "Review computer architecture components",
+              "Practice navigating file systems and command line interfaces"
+            ]
+          },
+          {
+            "week": 2,
+            "focus": "Networking and Connectivity",
+            "tasks": [
+              "Learn the OSI model basics",
+              "Understand IP addressing and common network protocols"
+            ]
+          },
+          {
+            "week": 3,
+            "focus": "AI Tools and IT Security",
+            "tasks": [
+              "Practice using AI for code debugging and logical problem solving",
+              "Study fundamental cybersecurity principles like phishing and password safety"
+            ]
+          },
+          {
+            "week": 4,
+            "focus": "Review and Mock Assessment",
+            "tasks": [
+              "Consolidate learning through practice quizzes",
+              "Refine professional communication skills for the interview process"
+            ]
+          }
+        ],
+        "careers": [
+          {
+            "title": "IT Support Technician",
+            "why_fit": "This role allows you to apply core hardware and software troubleshooting skills learned during your apprenticeship.",
+            "skills_needed": [
+              "Troubleshooting",
+              "Communication",
+              "Hardware Maintenance"
+            ],
+            "next_steps": [
+              "Apply for junior helpdesk roles",
+              "Document your apprenticeship projects"
+            ]
+          },
+          {
+            "title": "Junior System Administrator",
+            "why_fit": "Ideal for those who enjoy organizing systems and ensuring network stability after gaining foundational IT knowledge.",
+            "skills_needed": [
+              "Operating System Management",
+              "Basic Scripting",
+              "Network Security"
+            ],
+            "next_steps": [
+              "Pursue vendor-specific certifications",
+              "Practice server management in a lab environment"
+            ]
+          },
+          {
+            "title": "Technical Support Analyst",
+            "why_fit": "Matches your growing AI literacy with the need to explain technical solutions to users clearly and effectively.",
+            "skills_needed": [
+              "Analytical Thinking",
+              "Interpersonal Skills",
+              "AI-Assisted Research"
+            ],
+            "next_steps": [
+              "Build a portfolio of technical support case studies",
+              "Refine AI prompt engineering skills for research"
+            ]
+          }
+        ]
+      },
+      "model": "gemini-3.1-flash-lite"
+    },
+    "expiresAt": 1795757955393
+  },
+  "roadmap:ai model data annotator/evaluator||ai usage(beginner)": {
+    "value": {
+      "roadmap": {
+        "summary": "Hello dear! Becoming an AI Annotator is a wonderful way to understand how machines learn, and I am here to help you grow your skills with patience and care. Let us take this one step at a time, focusing on accuracy and your critical thinking abilities.",
+        "exam_duration_minutes": 60,
+        "topics": [
+          "Data Quality Standards",
+          "Instruction Following",
+          "Logic and Fact-Checking",
+          "Neutrality and Tone Assessment",
+          "Annotation Tool Proficiency"
+        ],
+        "gaps": [
+          {
+            "skill": "Critical Reasoning",
+            "why": "Distinguishing between nuanced AI responses requires strong analytical thinking.",
+            "priority": "High"
+          }
+        ],
+        "roadmap": [
+          {
+            "week": 1,
+            "focus": "Foundations of AI Interaction",
+            "tasks": [
+              "Learn the difference between generative and discriminative AI models",
+              "Practice clear, concise prompt engineering techniques"
+            ]
+          },
+          {
+            "week": 2,
+            "focus": "Understanding Annotation Guidelines",
+            "tasks": [
+              "Study common style guides for AI responses",
+              "Learn to identify hallucinations and bias in text outputs"
+            ]
+          },
+          {
+            "week": 3,
+            "focus": "Practical Tool Application",
+            "tasks": [
+              "Create a mock dataset to practice labeling accuracy",
+              "Apply feedback loops to refine your own annotations"
+            ]
+          },
+          {
+            "week": 4,
+            "focus": "Performance Optimization",
+            "tasks": [
+              "Review your consistency in evaluating similar prompts",
+              "Refine speed and accuracy through timed practice sessions"
+            ]
+          }
+        ],
+        "careers": [
+          {
+            "title": "AI Data Annotator",
+            "why_fit": "This is the direct entry point for practicing your evaluation skills on real-world datasets.",
+            "skills_needed": [
+              "Attention to detail",
+              "Language proficiency"
+            ],
+            "next_steps": [
+              "Build a portfolio of annotated samples",
+              "Apply to data labeling platforms"
+            ]
+          },
+          {
+            "title": "AI Model Evaluator",
+            "why_fit": "Uses your understanding of quality to provide qualitative feedback on model safety and tone.",
+            "skills_needed": [
+              "Analytical writing",
+              "Safety policy knowledge"
+            ],
+            "next_steps": [
+              "Gain experience with RLHF (Reinforcement Learning from Human Feedback)",
+              "Review AI safety whitepapers"
+            ]
+          },
+          {
+            "title": "Quality Assurance Specialist for AI",
+            "why_fit": "Focuses on the systems and procedures that ensure models are meeting institutional standards.",
+            "skills_needed": [
+              "Procedural thinking",
+              "Data auditing"
+            ],
+            "next_steps": [
+              "Research QA methodology",
+              "Develop expertise in technical reporting"
+            ]
+          }
+        ]
+      },
+      "model": "gemini-3.1-flash-lite"
+    },
+    "expiresAt": 1795759140909
+  }
+}

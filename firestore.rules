@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Phase 3: Reusable Hardened Global Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Pure token-based bootstrapped admin check (zero get()/exists() reads — safe for list queries)
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'sarkarmadhu1206@gmail.com';
+    }
+
+    // Full admin check for single-document operations
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNum(val) {
+      return val is int || val is float;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (isNum(data[key]) && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptionalStringList(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (
+        data[key] is list &&
+        data[key].size() <= maxLen &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    // =========================================================================
+    // Pillar 2: Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function studentProfileAllowedKeys() {
+      return [
+        'uid',
+        'displayName',
+        'notice_ok',
+        'step',
+        'role',
+        'level_name',
+        'last_visit',
+        'micro_goals_completed',
+        'unlocked_badges',
+        'workspace',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidStudentProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'notice_ok', 'step', 'role', 'workspace', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(studentProfileAllowedKeys())
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.notice_ok is bool
+        && data.step is string && data.step in ['ask_role', 'choose_path', 'ask_skills', 'coach_mode']
+        && data.role is string && data.role.size() <= 160
+        && isOptionalString(data, 'level_name', 60)
+        && isOptionalString(data, 'last_visit', 32)
+        && isOptionalNumber(data, 'micro_goals_completed', 0, 10000)
+        && isOptionalStringList(data, 'unlocked_badges', 30)
+        && data.workspace is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCounsellorRequest(data) {
+      return data.keys().hasAll(['uid', 'studentName', 'category', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'studentName', 'category', 'pathTitle', 'message', 'status', 'reply', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && data.category is string && data.category in ['counsellor', 'mentor', 'path_review']
+        && isOptionalString(data, 'pathTitle', 160)
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 2000
+        && data.status is string && data.status in ['open', 'replied']
+        && isOptionalString(data, 'reply', 2500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPathAudit(data) {
+      return data.keys().hasAll(['uid', 'studentName', 'qualification', 'location', 'paths', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'studentName', 'qualification', 'location', 'paths', 'status', 'counsellorNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && data.qualification is string && data.qualification.size() <= 200
+        && data.location is string && data.location.size() <= 200
+        && data.paths is list && data.paths.size() <= 12 && (data.paths.size() == 0 || data.paths[0] is map)
+        && data.status is string && data.status in ['pending', 'reviewed']
+        && isOptionalString(data, 'counsellorNote', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPeerStudyRoom(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'goalSlug',
+          'goalTitle',
+          'streakDays',
+          'microGoalsCompleted',
+          'isPublic',
+          'lastActiveDate',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'goalSlug',
+          'goalTitle',
+          'streakDays',
+          'microGoalsCompleted',
+          'statusNote',
+          'isPublic',
+          'lastActiveDate',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.goalSlug is string && data.goalSlug.size() >= 1 && data.goalSlug.size() <= 80 && data.goalSlug.matches('^[a-z0-9-]+$')
+        && data.goalTitle is string && data.goalTitle.size() >= 1 && data.goalTitle.size() <= 120
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 1000
+        && data.microGoalsCompleted is int && data.microGoalsCompleted >= 0 && data.microGoalsCompleted <= 10000
+        && isOptionalString(data, 'statusNote', 140)
+        && data.isPublic is bool
+        && data.lastActiveDate is string && data.lastActiveDate.size() >= 1 && data.lastActiveDate.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection 1: /studentProfiles/{userId}
+    // =========================================================================
+    match /studentProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidStudentProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidStudentProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Owner updates workspace progress, explorer, roadmap, or goal comparisons
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'notice_ok',
+              'step',
+              'role',
+              'level_name',
+              'last_visit',
+              'micro_goals_completed',
+              'unlocked_badges',
+              'workspace',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // =========================================================================
+    // Collection 2: /counsellorRequests/{requestId}
+    // =========================================================================
+    match /counsellorRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
+
+      // Pillar 8: Secure list query enforced via resource.data without get()/exists() lookups
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid || isBootstrappedAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidCounsellorRequest(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'open'
+        && (!('reply' in incoming()) || incoming().reply == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidCounsellorRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1 (Admin / Counsellor): reply to request (with admin override)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reply', 'status', 'updatedAt'])
+            && incoming().status == 'replied'
+            && ('reply' in incoming()) && incoming().reply is string && incoming().reply.size() >= 1
+          )
+          ||
+          // Tier 2 (Student owner): clarify message ONLY while status is still 'open' (Terminal State Lock on 'replied')
+          (
+            existing().uid == request.auth.uid
+            && existing().status == 'open'
+            && incoming().status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(requestId) && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // Collection 3: /pathAudits/{auditId}
+    // =========================================================================
+    match /pathAudits/{auditId} {
+      allow get: if isSignedIn() && isValidId(auditId) && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid || isBootstrappedAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidPathAudit(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && (!('counsellorNote' in incoming()) || incoming().counsellorNote == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(auditId)
+        && isValidPathAudit(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'counsellorNote', 'updatedAt'])
+        && incoming().status == 'reviewed';
+
+      allow delete: if isVerifiedUser() && isValidId(auditId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection 4: /admins/{adminId}
+    // =========================================================================
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // =========================================================================
+    // Collection 5: /peerStudyRooms/{userId} (PII-Free Opt-In Study Streaks)
+    // =========================================================================
+    match /peerStudyRooms/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (
+        isOwner(userId) || existing().isPublic == true || isAdmin()
+      );
+
+      // Pillar 8: Explicitly requires resource.data.isPublic == true & valid goalSlug (no get()/exists() lookups)
+      allow list: if isVerifiedUser()
+        && resource.data.isPublic == true
+        && resource.data.goalSlug is string
+        && resource.data.goalSlug.size() >= 1;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPeerStudyRoom(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPeerStudyRoom(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'goalSlug',
+          'goalTitle',
+          'streakDays',
+          'microGoalsCompleted',
+          'statusNote',
+          'isPublic',
+          'lastActiveDate',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+  }
+}

@@ -1,0 +1,356 @@
+{
+  "uid": "stu_aqcl06r8r4fl",
+  "displayName": "Ananya Sharma",
+  "notice_ok": true,
+  "step": "coach_mode",
+  "role": "Engineering & Computer Science Degree Track (JEE / State CET / CUET)",
+  "skills": "High school Algebra, basic Physics & Chemistry, beginner Python/spreadsheets, curious learner",
+  "situation": "Final-year B.Com student in Pune, India looking for practical career paths with modest budget.",
+  "roadmap_data": {
+    "summary": "It is wonderful to see your ambition for engineering, and I am here to help you build a solid foundation step-by-step. Let's work consistently to bridge your current knowledge with the requirements of these competitive exams.",
+    "exam_duration_minutes": 180,
+    "topics": [
+      "Algebraic Functions and Inequalities",
+      "Mechanics (Kinematics and Laws of Motion)",
+      "Chemical Bonding and Molecular Structure",
+      "Data Structures and Algorithms Fundamentals",
+      "Calculus Prerequisites (Limits and Continuity)"
+    ],
+    "gaps": [
+      {
+        "skill": "Problem-solving under time pressure",
+        "why": "Engineering entrance exams require rapid application of concepts rather than just rote memorization.",
+        "priority": "High"
+      }
+    ],
+    "roadmap": [
+      {
+        "week": 1,
+        "focus": "Algebra and Logic Foundations",
+        "tasks": [
+          "Master quadratic equations and logarithmic inequalities.",
+          "Solve 20 practice problems daily using first-principle derivations."
+        ]
+      },
+      {
+        "week": 2,
+        "focus": "Physics Mechanics & Python Logic",
+        "tasks": [
+          "Review vector components and their application in force diagrams.",
+          "Implement basic sorting algorithms in Python to strengthen logical thinking."
+        ]
+      },
+      {
+        "week": 3,
+        "focus": "Chemistry & Calculus Readiness",
+        "tasks": [
+          "Understand periodic trends and hybridization concepts in chemistry.",
+          "Study the geometric interpretation of derivatives."
+        ]
+      },
+      {
+        "week": 4,
+        "focus": "Integrated Mock Review",
+        "tasks": [
+          "Take a timed full-length diagnostic test covering all subjects.",
+          "Analyze errors to identify specific conceptual weak points."
+        ]
+      }
+    ],
+    "careers": [
+      {
+        "title": "Software Engineer",
+        "why_fit": "Aligns perfectly with your current interest in Python and logical problem-solving.",
+        "skills_needed": [
+          "Programming proficiency",
+          "System design"
+        ],
+        "next_steps": [
+          "Participate in coding platforms",
+          "Build small personal software projects"
+        ]
+      },
+      {
+        "title": "Data Scientist",
+        "why_fit": "Uses your interest in spreadsheets and algebra to derive insights from complex datasets.",
+        "skills_needed": [
+          "Statistics",
+          "Data visualization"
+        ],
+        "next_steps": [
+          "Complete foundational courses in Probability",
+          "Learn data manipulation libraries"
+        ]
+      },
+      {
+        "title": "Electronics and Communication Engineer",
+        "why_fit": "Combines your passion for Physics and hardware systems logic.",
+        "skills_needed": [
+          "Circuit analysis",
+          "Embedded systems knowledge"
+        ],
+        "next_steps": [
+          "Study semiconductor physics",
+          "Explore basic robotics kits"
+        ]
+      }
+    ]
+  },
+  "topics": [
+    "Algebraic Functions and Inequalities",
+    "Mechanics (Kinematics and Laws of Motion)",
+    "Chemical Bonding and Molecular Structure",
+    "Data Structures and Algorithms Fundamentals",
+    "Calculus Prerequisites (Limits and Continuity)"
+  ],
+  "exam_duration": 180,
+  "interview_scores": [],
+  "interview_runs": [],
+  "quiz_scores": [],
+  "mock_scores": [],
+  "topic_stats": {},
+  "skill_projects_completed": 0,
+  "done": {},
+  "activity": [
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25",
+    "2026-11-26"
+  ],
+  "last_visit": "2026-11-26",
+  "level_name": "Beginner",
+  "micro_goals_completed": 3,
+  "unlocked_badges": [
+    "first-path",
+    "quiz-ace",
+    "interview-3"
+  ],
+  "badge_unlock_dates": {
+    "first-path": "2026-11-12",
+    "quiz-ace": "2026-11-21",
+    "interview-3": "2026-11-24"
+  },
+  "active_exam": null,
+  "syllabi": [],
+  "subject_papers": {},
+  "passes": {
+    "week": "",
+    "used": 0
+  },
+  "past_goals": [
+    {
+      "goal": "Banking Probationary Officer (IBPS PO)",
+      "until": "2026-11-05",
+      "mock_scores": [
+        42,
+        48
+      ],
+      "quiz_scores": [
+        50,
+        60
+      ],
+      "interview_scores": [
+        5
+      ],
+      "projects": 0,
+      "level": "Learner"
+    },
+    {
+      "goal": "Junior Data Analyst",
+      "until": "2026-11-26",
+      "mock_scores": [
+        54,
+        68
+      ],
+      "quiz_scores": [
+        40,
+        60,
+        80
+      ],
+      "interview_scores": [
+        5.5,
+        6.5,
+        7.5
+      ],
+      "projects": 1,
+      "level": "Improving"
+    }
+  ],
+  "assessment": null,
+  "skill_checks": [],
+  "readiness_history": [
+    {
+      "date": "2026-11-08",
+      "score": 38,
+      "verifiedScore": 34,
+      "label": "Start"
+    },
+    {
+      "date": "2026-11-14",
+      "score": 45,
+      "verifiedScore": 43,
+      "label": "Quiz 1"
+    },
+    {
+      "date": "2026-11-19",
+      "score": 52,
+      "verifiedScore": 50,
+      "label": "Mock 1"
+    },
+    {
+      "date": "2026-11-23",
+      "score": 57,
+      "verifiedScore": 54,
+      "label": "Skills Check"
+    },
+    {
+      "date": "2026-11-26",
+      "score": 22,
+      "verifiedScore": null,
+      "label": "Latest"
+    }
+  ],
+  "selected_path_id": "hs-p1",
+  "compared_path_ids": [
+    "hs-p1",
+    "hs-p2",
+    "hs-p3"
+  ],
+  "explorer_profile": {
+    "qualification": "High School Student (Class 11 Science / Maths)",
+    "interests": "Solving math and science puzzles, building small tech or lab projects, keeping future college options open",
+    "skills": "High school Algebra, basic Physics & Chemistry, beginner Python/spreadsheets, curious learner",
+    "location": "India (or adaptable globally)",
+    "budget": "Low",
+    "timeAvailable": "2–3 hours daily alongside school",
+    "constraints": "Balancing school board exams with long-term career discovery"
+  },
+  "explorer": {
+    "paths": [
+      {
+        "id": "hs-p1",
+        "category": "higher studies and scholarships",
+        "title": "Engineering & Computer Science Degree Track (JEE / State CET / CUET)",
+        "why_fit": "Rewards strong high school Physics and Mathematics while keeping both public-university and scholarship doors open.",
+        "eligibility": "Typical: Class 12 with Physics, Chemistry, and Mathematics; verify exact board percentages officially.",
+        "cost": "Low at public institutes; check state/central merit scholarships",
+        "timeline": "1 to 2 years alongside Class 11–12 board exams",
+        "risks": "Over-focusing on one ultra-competitive exam can hurt board marks if not balanced.",
+        "backup": "B.Sc. Computer Science / Data Science via CUET or State Universities",
+        "first_step": "Load the High School Science multi-subject syllabus and take the zero-quota STEM Skills Check today.",
+        "readiness": 56,
+        "readiness_note": "Good curiosity and algebra base; consistent daily physics & timed practice will lift readiness.",
+        "gaps": [
+          "Timed Mechanics Problems",
+          "Trigonometry & Calculus Basics"
+        ],
+        "verify_where": "Official NTA (nta.ac.in), State CET portal, and National Scholarship Portal"
+      },
+      {
+        "id": "hs-p2",
+        "category": "higher studies and scholarships",
+        "title": "Pure Science & Research Fellowships (IISER / NISER / Olympiad Track)",
+        "why_fit": "Ideal if you love understanding why formulas work rather than only chasing corporate engineering placements.",
+        "eligibility": "Typical: Class 12 Science + IISER Aptitude Test (IAT) or NEST; verify officially.",
+        "cost": "Low at public science institutes with INSPIRE / merit fellowships",
+        "timeline": "1 to 2 years of conceptual NCERT + Olympiad-style practice",
+        "risks": "Requires deeper conceptual clarity across 3–4 science subjects.",
+        "backup": "Honours B.Sc. in Physics, Chemistry, Biology, or Mathematics",
+        "first_step": "Practise conceptual \"why\" questions in Doubt Solver using Step-by-Step mode.",
+        "readiness": 50,
+        "readiness_note": "Conceptual curiosity is a strong fit; strengthen multi-subject reasoning.",
+        "gaps": [
+          "Experimental Design & Reasoning",
+          "Multi-Subject Concept Synthesis"
+        ],
+        "verify_where": "Official IISER Admissions (iiseradmission.in) and HBCSE Olympiad portals"
+      },
+      {
+        "id": "hs-p3",
+        "category": "skill certificates and apprenticeships",
+        "title": "Polytechnic Diploma / Early Applied Tech & Coding Track",
+        "why_fit": "Offers hands-on engineering, software, or design skills immediately after Class 10 or 12 without expensive tuition.",
+        "eligibility": "Typical: Class 10 or Class 12 pass + state polytechnic entrance; verify officially.",
+        "cost": "Very low at government polytechnics",
+        "timeline": "2 to 3 years diploma with lateral entry option into B.Tech",
+        "risks": "Verify institute accreditation and lab quality before enrolling.",
+        "backup": "Vocational IT / Electronics certification + open university degree",
+        "first_step": "Build one small Python or Web showcase project in Skill Builder this week.",
+        "readiness": 64,
+        "readiness_note": "Practical hands-on projects make you stand out quickly.",
+        "gaps": [
+          "Portfolio Project Proof",
+          "Structured Technical Communication"
+        ],
+        "verify_where": "State Technical Education Board and Skill India / AICTE portals"
+      },
+      {
+        "id": "hs-p4",
+        "category": "transferable skill roles",
+        "title": "Commerce, Economics & Quantitative Finance Pathway (CUET / CA / IPM)",
+        "why_fit": "Combines math comfort with real-world economics, business strategy, and high-growth analytics careers.",
+        "eligibility": "Typical: Class 12 from any stream (Maths helps for Economics Honours & IPM); verify officially.",
+        "cost": "Low to moderate depending on public university vs. professional exams",
+        "timeline": "6 to 18 months alongside board exams",
+        "risks": "Professional exams (CA/Actuarial) require sustained multi-year discipline.",
+        "backup": "B.Com Honours / BBA Analytics with SQL & Excel portfolio",
+        "first_step": "Compare this track side-by-side with Engineering in the Compare Goals tab.",
+        "readiness": 60,
+        "readiness_note": "Strong numeracy transfers smoothly into economics and finance.",
+        "gaps": [
+          "Financial Literacy Basics",
+          "Quantitative Speed"
+        ],
+        "verify_where": "Official CUET (NTA), ICAI, and university admission bulletins"
+      },
+      {
+        "id": "hs-p5",
+        "category": "study or work abroad",
+        "title": "Undergraduate Scholarships & Public Universities Abroad (Early Prep)",
+        "why_fit": "Starting in Grades 9–11 gives you enough time to build strong school grades, projects, and fee-waiver/scholarship applications.",
+        "eligibility": "Typical: Strong high school transcripts, SAT/IELTS if required, and documented projects; verify per university.",
+        "cost": "High without scholarship; focus strictly on need-based / merit-funded programs",
+        "timeline": "18 to 30 months early planning horizon",
+        "risks": "Visa, living expenses, and competitive scholarship pools require a solid domestic backup.",
+        "backup": "Top domestic public university followed by a funded Master’s abroad",
+        "first_step": "Start documenting 2 school STEM/community projects and maintain steady Class 10–12 marks.",
+        "readiness": 44,
+        "readiness_note": "Early start is your biggest advantage; build verifiable projects and writing clarity.",
+        "gaps": [
+          "Academic Essay Clarity",
+          "Documented Independent Projects"
+        ],
+        "verify_where": "Official university financial aid pages and DAAD / EducationUSA portals"
+      }
+    ],
+    "date": "2026-11-26"
+  },
+  "library": [
+    {
+      "id": "lib-demo-1",
+      "name": "SQL_Joins_Quick_Notes.txt",
+      "text": "INNER JOIN returns only rows with matching keys in both tables. LEFT JOIN keeps all rows from the left table and fills unmatched right columns with NULL. Use WHERE before grouping and HAVING to filter aggregated groups.",
+      "added": "2026-11-25"
+    }
+  ],
+  "messages": [
+    {
+      "id": "demo-m1",
+      "role": "assistant",
+      "content": "Welcome back, Ananya! Your evidence-based readiness for **Junior Data Analyst** is currently tracked across your Skills Check, quizzes, mock papers, and interviews. Take a Rapid Quiz on **SQL Queries & Joins** or explore alternative routes in **Path Explorer**."
+    },
+    {
+      "id": "goal-1795692177084",
+      "role": "assistant",
+      "content": "Your target goal is now **Engineering & Computer Science Degree Track (JEE / State CET / CUET)**. Prioritized 6 study topics for Engineering & Computer Science Degree Track (JEE / State CET / CUET) based on your current skills. Start immediately with Timed Mechanics Problems and Trigonometry & Calculus Basics."
+    }
+  ],
+  "daily_micro_goal": {
+    "date": "2026-11-26",
+    "text": "",
+    "minutes": 15,
+    "completed": false,
+    "skipped": true
+  },
+  "updatedAt": "2026-11-26T11:22:57.724Z"
+}

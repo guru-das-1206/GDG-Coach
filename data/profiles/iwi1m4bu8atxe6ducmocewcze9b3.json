@@ -1,0 +1,297 @@
+{
+  "topics": [
+    "Data Quality Standards",
+    "Instruction Following",
+    "Logic and Fact-Checking",
+    "Neutrality and Tone Assessment",
+    "Annotation Tool Proficiency"
+  ],
+  "daily_micro_goal": {
+    "minutes": 30,
+    "text": "Complete java core",
+    "date": "2026-11-26",
+    "completed": false
+  },
+  "done": {},
+  "explorer": {
+    "paths": [
+      {
+        "eligibility": "12th Science pass.",
+        "timeline": "3 to 6 months.",
+        "id": "path-1795672440351-0",
+        "cost": "Low (Exam fee minimal).",
+        "risks": "Self-paced nature requires high discipline.",
+        "backup": "",
+        "why_fit": "Fits your interest in LLMs and low budget constraints while providing academic grounding.",
+        "readiness_note": "You have the basic qualification and interest, but need structured technical knowledge.",
+        "readiness": 80,
+        "first_step": "Enroll in a foundational AI/Data Science course on the SWAYAM portal.",
+        "gaps": [],
+        "verify_where": "swayam.gov.in",
+        "category": "skill certificates and apprenticeships",
+        "title": "NPTEL/SWAYAM Data Science and AI Foundations"
+      },
+      {
+        "timeline": "1-3 months to build portfolio.",
+        "backup": "",
+        "verify_where": "Upwork or local business networking sites.",
+        "cost": "Zero.",
+        "id": "path-1795672440351-1",
+        "risks": "",
+        "readiness_note": "You need to bridge the gap between being a beginner and a professional problem solver.",
+        "first_step": "Create a GitHub or Notion portfolio showcasing effective prompts you have engineered.",
+        "readiness": 60,
+        "category": "freelancing and entrepreneurship",
+        "why_fit": "Uses your interest in prompting to solve problems for small businesses.",
+        "title": "AI Prompt Engineering Consultant",
+        "eligibility": "No formal degree required; portfolio-based.",
+        "gaps": []
+      },
+      {
+        "id": "path-1795672440351-2",
+        "readiness": 70,
+        "verify_where": "Company career pages (e.g., Appen, Telus International).",
+        "category": "private jobs",
+        "risks": "",
+        "readiness_note": "Requires attention to detail and patience, which fits your problem-solving interest.",
+        "cost": "Zero.",
+        "backup": "",
+        "timeline": "Immediate application.",
+        "eligibility": "12th Science; fluency in language.",
+        "title": "AI Model Data Annotator/Evaluator",
+        "gaps": [],
+        "first_step": "Search for 'AI Data Trainer' roles on major job portals.",
+        "why_fit": "Entry-level roles often available for science stream students to evaluate LLM outputs."
+      },
+      {
+        "category": "higher studies and scholarships",
+        "cost": "Variable (Check government college fees).",
+        "first_step": "Research CUET or state-level entrance exam requirements.",
+        "risks": "",
+        "eligibility": "12th Science (Physics, Chemistry, Maths/Computer).",
+        "readiness": 90,
+        "gaps": [],
+        "verify_where": "University Grants Commission (UGC) website or NTA portal.",
+        "backup": "",
+        "id": "path-1795672440351-3",
+        "why_fit": "Provides the formal foundation necessary to build, not just use, LLMs.",
+        "timeline": "3 years.",
+        "title": "B.Sc. in Computer Science/AI",
+        "readiness_note": "Your current qualification matches typical requirements for undergraduate science programs."
+      },
+      {
+        "verify_where": "ssc.gov.in",
+        "timeline": "6-12 months preparation.",
+        "title": "SSC CHSL (Combined Higher Secondary Level)",
+        "readiness_note": "You have the qualification but need to switch from technical AI interests to general aptitude.",
+        "backup": "",
+        "id": "path-1795672440351-4",
+        "gaps": [],
+        "first_step": "Download the syllabus and previous year papers from the official site.",
+        "cost": "Very low.",
+        "category": "government exams and jobs",
+        "eligibility": "12th pass.",
+        "risks": "",
+        "readiness": 50,
+        "why_fit": "A stable career path using your current 12th-grade qualification while studying part-time."
+      },
+      {
+        "title": "Technical Content Writer for AI Blogs",
+        "backup": "",
+        "first_step": "Start a medium.com blog to practice explaining AI concepts.",
+        "eligibility": "Writing proficiency.",
+        "gaps": [],
+        "category": "transferable skill roles",
+        "readiness_note": "Your interest in AI helps, but you need to demonstrate strong writing skills.",
+        "why_fit": "Combines your prompting skills with clear communication to explain AI to others.",
+        "risks": "",
+        "id": "path-1795672440351-5",
+        "timeline": "1 month.",
+        "readiness": 75,
+        "verify_where": "LinkedIn job listings.",
+        "cost": "Zero."
+      },
+      {
+        "id": "path-1795672440351-6",
+        "cost": "Moderate (Requires savings for initial settlement).",
+        "eligibility": "Age and nationality dependent; check bilateral agreements.",
+        "timeline": "6+ months.",
+        "first_step": "Check your country's Ministry of External Affairs website for participating nations.",
+        "title": "Work Holiday Visa / Youth Mobility Scheme",
+        "category": "study or work abroad",
+        "gaps": [],
+        "backup": "",
+        "verify_where": "Official government immigration portals of target countries.",
+        "readiness": 30,
+        "why_fit": "Allows exploration of the global AI ecosystem at a low cost.",
+        "readiness_note": "Requires significant research and financial planning which you currently need to develop.",
+        "risks": ""
+      }
+    ],
+    "date": "2026-11-26"
+  },
+  "market_insights": null,
+  "exam_duration": 60,
+  "roadmap_data": {
+    "summary": "Hello dear! Becoming an AI Annotator is a wonderful way to understand how machines learn, and I am here to help you grow your skills with patience and care. Let us take this one step at a time, focusing on accuracy and your critical thinking abilities.",
+    "exam_duration_minutes": 60,
+    "topics": [
+      "Data Quality Standards",
+      "Instruction Following",
+      "Logic and Fact-Checking",
+      "Neutrality and Tone Assessment",
+      "Annotation Tool Proficiency"
+    ],
+    "gaps": [
+      {
+        "skill": "Critical Reasoning",
+        "why": "Distinguishing between nuanced AI responses requires strong analytical thinking.",
+        "priority": "High"
+      }
+    ],
+    "roadmap": [
+      {
+        "week": 1,
+        "focus": "Foundations of AI Interaction",
+        "tasks": [
+          "Learn the difference between generative and discriminative AI models",
+          "Practice clear, concise prompt engineering techniques"
+        ]
+      },
+      {
+        "week": 2,
+        "focus": "Understanding Annotation Guidelines",
+        "tasks": [
+          "Study common style guides for AI responses",
+          "Learn to identify hallucinations and bias in text outputs"
+        ]
+      },
+      {
+        "week": 3,
+        "focus": "Practical Tool Application",
+        "tasks": [
+          "Create a mock dataset to practice labeling accuracy",
+          "Apply feedback loops to refine your own annotations"
+        ]
+      },
+      {
+        "week": 4,
+        "focus": "Performance Optimization",
+        "tasks": [
+          "Review your consistency in evaluating similar prompts",
+          "Refine speed and accuracy through timed practice sessions"
+        ]
+      }
+    ],
+    "careers": [
+      {
+        "title": "AI Data Annotator",
+        "why_fit": "This is the direct entry point for practicing your evaluation skills on real-world datasets.",
+        "skills_needed": [
+          "Attention to detail",
+          "Language proficiency"
+        ],
+        "next_steps": [
+          "Build a portfolio of annotated samples",
+          "Apply to data labeling platforms"
+        ]
+      },
+      {
+        "title": "AI Model Evaluator",
+        "why_fit": "Uses your understanding of quality to provide qualitative feedback on model safety and tone.",
+        "skills_needed": [
+          "Analytical writing",
+          "Safety policy knowledge"
+        ],
+        "next_steps": [
+          "Gain experience with RLHF (Reinforcement Learning from Human Feedback)",
+          "Review AI safety whitepapers"
+        ]
+      },
+      {
+        "title": "Quality Assurance Specialist for AI",
+        "why_fit": "Focuses on the systems and procedures that ensure models are meeting institutional standards.",
+        "skills_needed": [
+          "Procedural thinking",
+          "Data auditing"
+        ],
+        "next_steps": [
+          "Research QA methodology",
+          "Develop expertise in technical reporting"
+        ]
+      }
+    ]
+  },
+  "topic_stats": {},
+  "past_goals": [],
+  "messages": [
+    {
+      "content": "Welcome! I am Madam Shama, your career and exam coach. Tell me your target exam, job role, or what you are currently studying—or open **Path Explorer** if you want to discover all realistic routes open to you.",
+      "id": "welcome-1",
+      "role": "assistant"
+    },
+    {
+      "id": "goal-1795672740470",
+      "role": "assistant",
+      "content": "Your target goal is now **AI Model Data Annotator/Evaluator**. Hello dear! Becoming an AI Annotator is a wonderful way to understand how machines learn, and I am here to help you grow your skills with patience and care. Let us take this one step at a time, focusing on accuracy and your critical thinking abilities."
+    }
+  ],
+  "badge_unlock_dates": {
+    "first-path": "2026-11-26"
+  },
+  "quiz_scores": [],
+  "passes": {
+    "week": "",
+    "used": 0
+  },
+  "library": [],
+  "selected_path_id": "path-1795672440351-0",
+  "interview_scores": [],
+  "skills": "AI usage(beginner)",
+  "explorer_profile": {
+    "qualification": "12th Science ",
+    "skills": "AI usage(beginner)",
+    "constraints": "",
+    "interests": "LLM ,prompting and problem solver",
+    "location": "India",
+    "timeAvailable": "Full-time for 3-6 months",
+    "budget": "Low"
+  },
+  "skill_checks": [],
+  "mock_scores": [],
+  "situation": "",
+  "assessment": null,
+  "compared_path_ids": [
+    "path-1795672440351-0",
+    "path-1795672440351-1",
+    "path-1795672440351-2"
+  ],
+  "skill_projects_completed": 0,
+  "readiness_history": [
+    {
+      "date": "2026-11-26",
+      "score": 22,
+      "verifiedScore": null,
+      "label": "Latest"
+    }
+  ],
+  "syllabi": [],
+  "interview_runs": [],
+  "activity": [
+    "2026-11-26"
+  ],
+  "subject_papers": {},
+  "uid": "iwi1m4bu8atxe6ducmocewcze9b3",
+  "displayName": "SUCHISMITA SARKAR",
+  "notice_ok": true,
+  "step": "coach_mode",
+  "role": "AI Model Data Annotator/Evaluator",
+  "level_name": "Beginner",
+  "last_visit": "2026-11-26",
+  "micro_goals_completed": 0,
+  "unlocked_badges": [
+    "first-path"
+  ],
+  "active_exam": null,
+  "updatedAt": "2026-11-26T05:59:01.743Z"
+}

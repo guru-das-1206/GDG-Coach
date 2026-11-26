@@ -1,0 +1,296 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Private student coaching workspace, readiness history, unlocked achievement badges, and study progress owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the student owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Student display name."
+        },
+        "notice_ok": {
+          "type": "boolean",
+          "description": "Whether the student accepted the honest AI limits and privacy notice."
+        },
+        "step": {
+          "type": "string",
+          "enum": ["ask_role", "choose_path", "ask_skills", "coach_mode"],
+          "description": "Current onboarding step."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Active target career role or exam goal."
+        },
+        "level_name": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Computed readiness level label (nullable)."
+        },
+        "last_visit": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "ISO date of last visit (nullable)."
+        },
+        "micro_goals_completed": {
+          "type": "integer",
+          "description": "Total number of daily micro-goals completed by the student (0..10000)."
+        },
+        "unlocked_badges": {
+          "type": "array",
+          "description": "List of unlocked achievement badge IDs (max 30)."
+        },
+        "workspace": {
+          "type": "object",
+          "description": "Sanitized, bounded student study workspace map (skills, roadmap, scores, syllabi, explored paths, library, messages, daily micro-goal, badge unlock dates)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": ["uid", "displayName", "notice_ok", "step", "role", "workspace", "createdAt", "updatedAt"]
+    },
+    "CounsellorRequest": {
+      "title": "CounsellorRequest",
+      "description": "Student help or path-review request sent to human career counsellors.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of requesting student."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Student display name."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["counsellor", "mentor", "path_review"],
+          "description": "Request category."
+        },
+        "pathTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional career path title being asked about."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 2000,
+          "description": "Student message to the counsellor."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "replied"],
+          "description": "Workflow state; replied is terminal for student edits."
+        },
+        "reply": {
+          "type": "string",
+          "maxLength": 2500,
+          "description": "Counsellor reply text (admin only)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "studentName", "category", "message", "status", "createdAt", "updatedAt"]
+    },
+    "PathAudit": {
+      "title": "PathAudit",
+      "description": "Path Explorer snapshot queued for periodic human career counsellor quality checks.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the student."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Student display name."
+        },
+        "qualification": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Student qualification context."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Student location context."
+        },
+        "paths": {
+          "type": "array",
+          "description": "Summary of up to 12 suggested paths."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "reviewed"],
+          "description": "Audit status."
+        },
+        "counsellorNote": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Verified counsellor guidance note (admin only)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["uid", "studentName", "qualification", "location", "paths", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted admin/counsellor marker document managed outside client writes.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin", "counsellor"],
+          "description": "Trusted staff role."
+        }
+      },
+      "required": ["role"]
+    },
+    "PeerStudyRoom": {
+      "title": "PeerStudyRoom",
+      "description": "Opt-in public study streak presence for Peer Study Rooms. Strictly PII-free split collection (no emails, private scores, or chat logs).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the opted-in student."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Short public first name or chosen study handle."
+        },
+        "goalSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9-]+$",
+          "description": "Normalized career goal room slug."
+        },
+        "goalTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable target career goal."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Current public consecutive study streak in days (0..1000)."
+        },
+        "microGoalsCompleted": {
+          "type": "integer",
+          "description": "Total completed daily micro-goals (0..10000)."
+        },
+        "statusNote": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Optional short public study check-in note."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Explicit opt-in flag allowing verified peers in the same room to view this streak."
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "ISO date (YYYY-MM-DD) of latest study check-in."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "goalSlug",
+        "goalTitle",
+        "streakDays",
+        "microGoalsCompleted",
+        "isPublic",
+        "lastActiveDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/studentProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Owner-only student workspace document containing readiness history, explored paths, goal comparisons, and progress."
+    },
+    "/counsellorRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/CounsellorRequest" },
+      "description": "Student-to-counsellor help requests readable by owner or admin; replies writable only by admins."
+    },
+    "/pathAudits/{auditId}": {
+      "schema": { "$ref": "#/entities/PathAudit" },
+      "description": "Path Explorer audit queue for periodic human counsellor review."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted admin role lookup documents; client writes strictly denied."
+    },
+    "/peerStudyRooms/{userId}": {
+      "schema": { "$ref": "#/entities/PeerStudyRoom" },
+      "description": "Opt-in PII-free public study streak presence scoped by career goal room."
+    }
+  }
+}

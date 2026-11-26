@@ -1,0 +1,458 @@
+{
+  "uid": "stu_uac3zk4oi5lz",
+  "displayName": "Ananya Sharma",
+  "notice_ok": true,
+  "step": "coach_mode",
+  "role": "Junior Data Analyst",
+  "skills": "B.Com final year student. Excel (pivot tables, VLOOKUP), basic Python loops, beginner SQL SELECT queries. Worried about technical interviews and statistics.",
+  "situation": "Final-year B.Com student in Pune, India looking for practical career paths with modest budget.",
+  "roadmap_data": {
+    "summary": "Strong spreadsheet foundation from B.Com. Closing gaps in SQL joins/aggregations and applied statistics will unlock entry-level analyst roles and analytics apprenticeships.",
+    "exam_duration_minutes": 45,
+    "topics": [
+      "SQL Queries & Joins",
+      "Descriptive Statistics",
+      "Excel Data Cleaning",
+      "Data Visualization",
+      "Business Case Framing"
+    ],
+    "gaps": [
+      {
+        "skill": "SQL Joins & Window Functions",
+        "why": "Tested in almost every entry-level analyst screening.",
+        "priority": "High"
+      },
+      {
+        "skill": "Applied Statistics & Hypothesis Checks",
+        "why": "Needed to justify conclusions during interviews.",
+        "priority": "Medium"
+      }
+    ],
+    "roadmap": [
+      {
+        "week": 1,
+        "focus": "SQL Foundations & Joins",
+        "tasks": [
+          "Practise INNER, LEFT, and GROUP BY queries on sample retail tables",
+          "Complete 1 Rapid Quiz on SQL Queries & Joins",
+          "Document 5 business questions answered with SQL"
+        ]
+      },
+      {
+        "week": 2,
+        "focus": "Excel Cleaning & Applied Statistics",
+        "tasks": [
+          "Clean a messy CSV dataset using Power Query or Excel formulas",
+          "Review mean vs. median, standard deviation, and correlation pitfalls",
+          "Attempt 1 timed Mock Paper covering SQL and Statistics"
+        ]
+      },
+      {
+        "week": 3,
+        "focus": "Portfolio Project & Storytelling",
+        "tasks": [
+          "Build a 1-page sales & cohort dashboard in Skill Builder",
+          "Pass the 2-question project viva"
+        ]
+      },
+      {
+        "week": 4,
+        "focus": "Mock Interviews & Applications",
+        "tasks": [
+          "Complete 2 Voice Interview sessions (HR + technical mix)",
+          "Verify apprenticeship & junior analyst eligibility on official portals"
+        ]
+      }
+    ],
+    "careers": [
+      {
+        "title": "Junior Data Analyst",
+        "why_fit": "Directly leverages your commerce numeracy and Excel comfort while adding high-demand SQL skills.",
+        "skills_needed": [
+          "SQL",
+          "Excel",
+          "Basic Statistics",
+          "Dashboarding"
+        ],
+        "next_steps": [
+          "Complete Skills Check",
+          "Build 1 verifiable SQL + Excel project"
+        ]
+      },
+      {
+        "title": "Business Operations & MIS Analyst",
+        "why_fit": "Strong entry bridge for B.Com graduates who enjoy structured reporting and operational problem solving.",
+        "skills_needed": [
+          "Advanced Excel",
+          "MIS Reporting",
+          "Communication"
+        ],
+        "next_steps": [
+          "Practise case-based interview answers",
+          "Apply to structured graduate programs"
+        ]
+      }
+    ]
+  },
+  "topics": [
+    "SQL Queries & Joins",
+    "Descriptive Statistics",
+    "Excel Data Cleaning",
+    "Data Visualization",
+    "Business Case Framing"
+  ],
+  "exam_duration": 45,
+  "interview_scores": [
+    5.5,
+    6.5,
+    7.5
+  ],
+  "interview_runs": [
+    60,
+    72
+  ],
+  "quiz_scores": [
+    40,
+    60,
+    80
+  ],
+  "mock_scores": [
+    54,
+    68
+  ],
+  "topic_stats": {
+    "SQL Queries & Joins": [
+      2,
+      5
+    ],
+    "Descriptive Statistics": [
+      3,
+      5
+    ],
+    "Excel Data Cleaning": [
+      5,
+      5
+    ],
+    "Data Visualization": [
+      4,
+      5
+    ]
+  },
+  "skill_projects_completed": 1,
+  "done": {
+    "w1-0": true,
+    "w1-1": true
+  },
+  "activity": [
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25",
+    "2026-11-26"
+  ],
+  "last_visit": "2026-11-26",
+  "level_name": "Improving",
+  "micro_goals_completed": 3,
+  "unlocked_badges": [
+    "first-path",
+    "quiz-ace",
+    "interview-3"
+  ],
+  "badge_unlock_dates": {
+    "first-path": "2026-11-12",
+    "quiz-ace": "2026-11-21",
+    "interview-3": "2026-11-24"
+  },
+  "active_exam": null,
+  "syllabi": [
+    {
+      "subject": "Core Data Analytics Foundations",
+      "exam": "Junior Data Analyst Readiness Track",
+      "units": [
+        {
+          "unit": "SQL Queries & Joins",
+          "topics": [
+            "SELECT & WHERE",
+            "INNER / LEFT JOIN",
+            "GROUP BY & HAVING",
+            "Subqueries"
+          ]
+        },
+        {
+          "unit": "Descriptive Statistics",
+          "topics": [
+            "Central tendency",
+            "Variance & spread",
+            "Distributions",
+            "A/B basics"
+          ]
+        },
+        {
+          "unit": "Excel Data Cleaning",
+          "topics": [
+            "XLOOKUP / VLOOKUP",
+            "Pivot tables",
+            "Data validation"
+          ]
+        }
+      ],
+      "books": "Use official SQL documentation (PostgreSQL / SQLite tutorials) and open statistics textbooks such as OpenStax Introductory Statistics. Verify editions on official sites.",
+      "sources": [
+        {
+          "title": "OpenStax Introductory Statistics",
+          "url": "https://openstax.org/subjects/math"
+        }
+      ],
+      "status": "verified",
+      "note": "Core units align with standard entry-level analytics screening."
+    }
+  ],
+  "subject_papers": {
+    "Core Data Analytics Foundations": 1
+  },
+  "passes": {
+    "week": "",
+    "used": 0
+  },
+  "past_goals": [
+    {
+      "goal": "Banking Probationary Officer (IBPS PO)",
+      "until": "2026-11-05",
+      "mock_scores": [
+        42,
+        48
+      ],
+      "quiz_scores": [
+        50,
+        60
+      ],
+      "interview_scores": [
+        5
+      ],
+      "projects": 0,
+      "level": "Learner"
+    }
+  ],
+  "assessment": {
+    "claimed_readiness": 68,
+    "summary": "Based on what you shared, your Excel and commerce fundamentals are promising, while SQL joins and applied statistics still need verified proof before applying widely.",
+    "requirements": [
+      {
+        "area": "Excel & Spreadsheets",
+        "needed": "Pivot tables, lookups, clean summaries",
+        "claimed": "Pivot tables and VLOOKUP",
+        "status": "meets",
+        "note": "Matches entry-level expectation; verify with a quick test."
+      },
+      {
+        "area": "SQL Queries & Joins",
+        "needed": "Multi-table joins, GROUP BY, filtering",
+        "claimed": "Basic SELECT queries",
+        "status": "partial",
+        "note": "Below typical interview bar; prioritise joins and aggregations."
+      },
+      {
+        "area": "Applied Statistics",
+        "needed": "Distributions, variance, basic hypothesis intuition",
+        "claimed": "Not mentioned; worried about stats",
+        "status": "gap",
+        "note": "Key gap to close before mock interviews."
+      },
+      {
+        "area": "Data Visualization",
+        "needed": "Clear charts tied to business questions",
+        "claimed": "Not explicitly stated",
+        "status": "unknown",
+        "note": "Prove via a Skill Builder mini-project."
+      }
+    ],
+    "prep_weeks": "6-10",
+    "missing_areas": [
+      "Applied Statistics",
+      "Portfolio Dashboard Proof"
+    ],
+    "date": "2026-11-25"
+  },
+  "skill_checks": [
+    {
+      "date": "2026-11-25",
+      "overall": 58,
+      "areas": {
+        "Excel & Spreadsheets": 85,
+        "SQL Queries & Joins": 45,
+        "Applied Statistics": 40,
+        "Data Visualization": 62
+      },
+      "analysis": "**Verdict:** You are on track for entry-level analytics roles, with verified strength in Excel (85%) and clear room to raise SQL (45%) and Statistics (40%) before high-stakes interviews.\n\n**What to prepare first:** Focus the next 7 days on SQL LEFT/INNER JOINs and GROUP BY problems, followed by core summary statistics.\n\n**Honest limits:** A 10-question diagnostic is a useful baseline check, not an official employer certification."
+    }
+  ],
+  "readiness_history": [
+    {
+      "date": "2026-11-08",
+      "score": 38,
+      "verifiedScore": 34,
+      "label": "Start"
+    },
+    {
+      "date": "2026-11-14",
+      "score": 45,
+      "verifiedScore": 43,
+      "label": "Quiz 1"
+    },
+    {
+      "date": "2026-11-19",
+      "score": 52,
+      "verifiedScore": 50,
+      "label": "Mock 1"
+    },
+    {
+      "date": "2026-11-23",
+      "score": 57,
+      "verifiedScore": 54,
+      "label": "Skills Check"
+    },
+    {
+      "date": "2026-11-26",
+      "score": 61,
+      "verifiedScore": 57,
+      "label": "Latest"
+    }
+  ],
+  "selected_path_id": "hs-p1",
+  "compared_path_ids": [
+    "hs-p1",
+    "hs-p2",
+    "hs-p3"
+  ],
+  "explorer_profile": {
+    "qualification": "High School Student (Class 11 Science / Maths)",
+    "interests": "Solving math and science puzzles, building small tech or lab projects, keeping future college options open",
+    "skills": "High school Algebra, basic Physics & Chemistry, beginner Python/spreadsheets, curious learner",
+    "location": "India (or adaptable globally)",
+    "budget": "Low",
+    "timeAvailable": "2–3 hours daily alongside school",
+    "constraints": "Balancing school board exams with long-term career discovery"
+  },
+  "explorer": {
+    "paths": [
+      {
+        "id": "hs-p1",
+        "category": "higher studies and scholarships",
+        "title": "Engineering & Computer Science Degree Track (JEE / State CET / CUET)",
+        "why_fit": "Rewards strong high school Physics and Mathematics while keeping both public-university and scholarship doors open.",
+        "eligibility": "Typical: Class 12 with Physics, Chemistry, and Mathematics; verify exact board percentages officially.",
+        "cost": "Low at public institutes; check state/central merit scholarships",
+        "timeline": "1 to 2 years alongside Class 11–12 board exams",
+        "risks": "Over-focusing on one ultra-competitive exam can hurt board marks if not balanced.",
+        "backup": "B.Sc. Computer Science / Data Science via CUET or State Universities",
+        "first_step": "Load the High School Science multi-subject syllabus and take the zero-quota STEM Skills Check today.",
+        "readiness": 56,
+        "readiness_note": "Good curiosity and algebra base; consistent daily physics & timed practice will lift readiness.",
+        "gaps": [
+          "Timed Mechanics Problems",
+          "Trigonometry & Calculus Basics"
+        ],
+        "verify_where": "Official NTA (nta.ac.in), State CET portal, and National Scholarship Portal"
+      },
+      {
+        "id": "hs-p2",
+        "category": "higher studies and scholarships",
+        "title": "Pure Science & Research Fellowships (IISER / NISER / Olympiad Track)",
+        "why_fit": "Ideal if you love understanding why formulas work rather than only chasing corporate engineering placements.",
+        "eligibility": "Typical: Class 12 Science + IISER Aptitude Test (IAT) or NEST; verify officially.",
+        "cost": "Low at public science institutes with INSPIRE / merit fellowships",
+        "timeline": "1 to 2 years of conceptual NCERT + Olympiad-style practice",
+        "risks": "Requires deeper conceptual clarity across 3–4 science subjects.",
+        "backup": "Honours B.Sc. in Physics, Chemistry, Biology, or Mathematics",
+        "first_step": "Practise conceptual \"why\" questions in Doubt Solver using Step-by-Step mode.",
+        "readiness": 50,
+        "readiness_note": "Conceptual curiosity is a strong fit; strengthen multi-subject reasoning.",
+        "gaps": [
+          "Experimental Design & Reasoning",
+          "Multi-Subject Concept Synthesis"
+        ],
+        "verify_where": "Official IISER Admissions (iiseradmission.in) and HBCSE Olympiad portals"
+      },
+      {
+        "id": "hs-p3",
+        "category": "skill certificates and apprenticeships",
+        "title": "Polytechnic Diploma / Early Applied Tech & Coding Track",
+        "why_fit": "Offers hands-on engineering, software, or design skills immediately after Class 10 or 12 without expensive tuition.",
+        "eligibility": "Typical: Class 10 or Class 12 pass + state polytechnic entrance; verify officially.",
+        "cost": "Very low at government polytechnics",
+        "timeline": "2 to 3 years diploma with lateral entry option into B.Tech",
+        "risks": "Verify institute accreditation and lab quality before enrolling.",
+        "backup": "Vocational IT / Electronics certification + open university degree",
+        "first_step": "Build one small Python or Web showcase project in Skill Builder this week.",
+        "readiness": 64,
+        "readiness_note": "Practical hands-on projects make you stand out quickly.",
+        "gaps": [
+          "Portfolio Project Proof",
+          "Structured Technical Communication"
+        ],
+        "verify_where": "State Technical Education Board and Skill India / AICTE portals"
+      },
+      {
+        "id": "hs-p4",
+        "category": "transferable skill roles",
+        "title": "Commerce, Economics & Quantitative Finance Pathway (CUET / CA / IPM)",
+        "why_fit": "Combines math comfort with real-world economics, business strategy, and high-growth analytics careers.",
+        "eligibility": "Typical: Class 12 from any stream (Maths helps for Economics Honours & IPM); verify officially.",
+        "cost": "Low to moderate depending on public university vs. professional exams",
+        "timeline": "6 to 18 months alongside board exams",
+        "risks": "Professional exams (CA/Actuarial) require sustained multi-year discipline.",
+        "backup": "B.Com Honours / BBA Analytics with SQL & Excel portfolio",
+        "first_step": "Compare this track side-by-side with Engineering in the Compare Goals tab.",
+        "readiness": 60,
+        "readiness_note": "Strong numeracy transfers smoothly into economics and finance.",
+        "gaps": [
+          "Financial Literacy Basics",
+          "Quantitative Speed"
+        ],
+        "verify_where": "Official CUET (NTA), ICAI, and university admission bulletins"
+      },
+      {
+        "id": "hs-p5",
+        "category": "study or work abroad",
+        "title": "Undergraduate Scholarships & Public Universities Abroad (Early Prep)",
+        "why_fit": "Starting in Grades 9–11 gives you enough time to build strong school grades, projects, and fee-waiver/scholarship applications.",
+        "eligibility": "Typical: Strong high school transcripts, SAT/IELTS if required, and documented projects; verify per university.",
+        "cost": "High without scholarship; focus strictly on need-based / merit-funded programs",
+        "timeline": "18 to 30 months early planning horizon",
+        "risks": "Visa, living expenses, and competitive scholarship pools require a solid domestic backup.",
+        "backup": "Top domestic public university followed by a funded Master’s abroad",
+        "first_step": "Start documenting 2 school STEM/community projects and maintain steady Class 10–12 marks.",
+        "readiness": 44,
+        "readiness_note": "Early start is your biggest advantage; build verifiable projects and writing clarity.",
+        "gaps": [
+          "Academic Essay Clarity",
+          "Documented Independent Projects"
+        ],
+        "verify_where": "Official university financial aid pages and DAAD / EducationUSA portals"
+      }
+    ],
+    "date": "2026-11-26"
+  },
+  "library": [
+    {
+      "id": "lib-demo-1",
+      "name": "SQL_Joins_Quick_Notes.txt",
+      "text": "INNER JOIN returns only rows with matching keys in both tables. LEFT JOIN keeps all rows from the left table and fills unmatched right columns with NULL. Use WHERE before grouping and HAVING to filter aggregated groups.",
+      "added": "2026-11-25"
+    }
+  ],
+  "messages": [
+    {
+      "id": "demo-m1",
+      "role": "assistant",
+      "content": "Welcome back, Ananya! Your evidence-based readiness for **Junior Data Analyst** is currently tracked across your Skills Check, quizzes, mock papers, and interviews. Take a Rapid Quiz on **SQL Queries & Joins** or explore alternative routes in **Path Explorer**."
+    }
+  ],
+  "daily_micro_goal": {
+    "date": "2026-11-26",
+    "text": "",
+    "minutes": 15,
+    "completed": false,
+    "skipped": true
+  },
+  "updatedAt": "2026-11-26T11:15:58.274Z"
+}

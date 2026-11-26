@@ -1,0 +1,6 @@
+{
+  "name": "Madam Shama",
+  "description": "Career and exam coach with Path Explorer, verified Skills Check, timed mock papers, voice interviews, and human mentor support.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

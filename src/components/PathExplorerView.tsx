@@ -113,17 +113,26 @@ export function PathExplorerView({
   };
 
   const handleToggleCompare = (id: string) => {
+    let shouldOfferCompare = false;
     onUpdateStudent((prev) => {
       const current = Array.isArray(prev.compared_path_ids) ? prev.compared_path_ids : [];
       if (current.includes(id)) {
         return { ...prev, compared_path_ids: current.filter((x) => x !== id) };
       }
-      if (current.length >= 4) {
-        onNotify('You can compare up to 4 goals at once. Remove one to add another.');
-        return prev;
-      }
-      return { ...prev, compared_path_ids: [...current, id] };
+      const next = current.length >= 2 ? [current[current.length - 1], id] : [...current, id];
+      if (next.length === 2) shouldOfferCompare = true;
+      return { ...prev, compared_path_ids: next };
     });
+    if (shouldOfferCompare) {
+      onNotify('2 goals selected for side-by-side comparison. Open the Compare tab to inspect them.');
+    }
+  };
+
+  const handleSetComparedPair = (idA: string, idB: string) => {
+    onUpdateStudent((prev) => ({
+      ...prev,
+      compared_path_ids: [idA, idB].filter(Boolean),
+    }));
   };
 
   const handleExplore = async (e: React.FormEvent) => {
@@ -323,7 +332,7 @@ export function PathExplorerView({
           <div
             role="tablist"
             aria-label="Path Explorer view mode"
-            className="inline-flex flex-wrap shrink-0 rounded-lg border border-slate-200 bg-slate-100 p-1"
+            className="flex max-w-full flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-1"
           >
             <button
               type="button"
@@ -347,7 +356,7 @@ export function PathExplorerView({
               }`}
             >
               <GitCompareArrows className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
-              Compare Goals ({comparedIds.length || Math.min(3, paths.length)})
+              Compare
             </button>
             <button
               type="button"
@@ -383,12 +392,13 @@ export function PathExplorerView({
         />
       )}
 
-      {/* SUBVIEW 2: GOAL COMPARISON WORKBENCH */}
+      {/* SUBVIEW 2: SIDE-BY-SIDE 2-GOAL COMPARISON WORKBENCH */}
       {subView === 'compare' && (
         <GoalComparisonView
           student={student}
           comparedIds={comparedIds}
           onToggleCompare={handleToggleCompare}
+          onSetComparedPair={handleSetComparedPair}
           onSelectGoal={handleSelectGoalFromChild}
           onSelectPathRoadmap={(id) => handleSelectPath(id, true)}
         />

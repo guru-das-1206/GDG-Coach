@@ -1064,10 +1064,14 @@ app.post('/api/ai/compare-goals', async (req, res) => {
     }
     const cleanGoals = goals
       .slice(0, 4)
-      .map((g: { title?: string; category?: string; readiness?: number }) => ({
+      .map((g: { title?: string; category?: string; readiness?: number; timeline?: string; requiredSkills?: string[] }) => ({
         title: String(g?.title || '').slice(0, 120),
         category: String(g?.category || '').slice(0, 60),
         readiness: Number(g?.readiness) || 0,
+        timeline: typeof g?.timeline === 'string' ? g.timeline.slice(0, 100) : '',
+        requiredSkills: Array.isArray(g?.requiredSkills)
+          ? g.requiredSkills.map((s) => String(s || '').slice(0, 80)).filter(Boolean).slice(0, 6)
+          : [],
       }))
       .filter((g) => g.title);
 
@@ -1089,18 +1093,18 @@ app.post('/api/ai/compare-goals', async (req, res) => {
     const out = await callGemini({
       prompt:
         `Student context (untrusted data):\n${sd(String(profileSummary || ''), 1200)}\n\n` +
-        `Goals to compare:\n${sd(JSON.stringify(cleanGoals), 1200)}\n\n` +
-        'Use Google Search to check current, official facts across these goals. Provide a clear, concise side-by-side comparison covering:\n' +
-        '1. **Key Trade-offs**: Time-to-entry, verified eligibility hurdles, and upfront cost.\n' +
-        '2. **Best Fit & Readiness**: Which goal aligns strongest with their current readiness and which works best as a parallel backup.\n' +
-        '3. **Official Verification Points**: Official portals, exam bodies, or current deadlines confirmed via search.\n' +
-        'Honest limits: Use ONLY verified facts from Google Search. Never promise jobs or invent salary/placement numbers; if a detail cannot be confirmed, state plainly "check the official site".',
+        `Two career goals to compare side by side:\n${sd(JSON.stringify(cleanGoals), 1800)}\n\n` +
+        'Use Google Search to verify current, up-to-date facts for both goals. Provide a clear, structured side-by-side brief covering:\n' +
+        '1. **Verified Required Skills & Tools (Current Demand)**: What skills employers or official exam syllabi actually test right now for each goal, and which skills transfer between the two.\n' +
+        '2. **Realistic Timeline & Official Milestones**: Rough preparation runway, upcoming exam/hiring cycles, and official eligibility or fee hurdles verified via search.\n' +
+        '3. **Readiness & Decision Trade-offs**: Which goal is closer to the student\'s current readiness, which carries higher risk, and how to pair one as a primary target with the other as a parallel backup.\n' +
+        'Honest limits: Rely ONLY on verified facts from Google Search. Never promise jobs or invent salary/placement numbers; if a figure or date cannot be confirmed, state plainly "check the official site".',
       useSearch: true,
     });
 
     const payload = {
       summary: out.text,
-      sources: out.sources.slice(0, 6),
+      sources: out.sources.slice(0, 8),
       date: new Date().toISOString().slice(0, 10),
       model: out.model,
     };

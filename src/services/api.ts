@@ -413,12 +413,18 @@ export const api = {
 
   compareGoals: (payload: {
     uid: string;
-    goals: Array<{ title: string; category: string; readiness: number }>;
+    goals: Array<{
+      title: string;
+      category: string;
+      readiness: number;
+      timeline?: string;
+      requiredSkills?: string[];
+    }>;
     profileSummary: string;
   }) =>
     cachedAiFetch(
       'compare_goals',
-      [payload.goals.map((g) => g.title).join('|'), payload.profileSummary.slice(0, 120)],
+      [payload.goals.map((g) => g.title).sort().join('|'), payload.profileSummary.slice(0, 120)],
       () =>
         apiFetch<{ summary: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/compare-goals', {
           method: 'POST',

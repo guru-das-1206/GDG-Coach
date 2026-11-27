@@ -3,6 +3,7 @@ import type { AppMode, StudentData } from '../types';
 import { api, ApiError } from '../services/api';
 import { MODE_GUIDE } from '../data/seedData';
 import { COACH_SUBJECT_STARTERS } from '../data/zeroQuotaHub';
+import { buildFallbackRoadmapData } from '../utils/skillGapRoadmap';
 import { getNextMission, getWeakTopics, recentAverage, sanitizeExternalUrl } from '../utils/readiness';
 import { FormattedText, ReadAloudButton, speakBrowserText, VoiceMicButton } from './VoiceControls';
 import { ArrowRight, ExternalLink, Globe, GraduationCap, Loader2, Send } from 'lucide-react';
@@ -73,18 +74,16 @@ export function CoachView({
     try {
       const today = new Date().toISOString().slice(0, 10);
 
-      // Step 1: If goal not set yet, capture goal and ask for skills/background
+      // Step 1 (Local-first, 0 AI quota): Capture goal and prompt for background/skills instantaneously
       if (student.step === 'ask_role') {
         const cleanedRole = text.replace(/[\r\n<>]+/g, ' ').trim().slice(0, 120);
-        const res = await api.coachReply({
-          uid: student.uid,
-          message: `The student says their goal or studies is: ${cleanedRole}. Acknowledge warmly in 2 concise sentences, then ask three short things: where they study/work now, what skills they currently have (with honest level), and what worries them most.`,
-          history: student.messages.slice(-6),
-          context: buildContext(student),
-          useSearch: false,
-          replyLanguage,
-        });
-        const assistantMsg = { id: `a-${Date.now()}`, role: 'assistant' as const, content: res.text };
+        const replyText =
+          `Wonderful — let us work together toward **${cleanedRole}**.\n\n` +
+          `Before I build your prioritized Skill-Gap Roadmap, tell me three quick things:\n` +
+          `1. **Where you are now** (your class/grade, degree, or current stream)\n` +
+          `2. **Your current skills or strongest subjects** (with an honest level — beginner, intermediate, or strong)\n` +
+          `3. **What worries you most** or which chapter feels hardest right now`;
+        const assistantMsg = { id: `a-${Date.now()}`, role: 'assistant' as const, content: replyText };
         onUpdateStudent((prev) => ({
           ...prev,
           role: cleanedRole,
@@ -92,18 +91,16 @@ export function CoachView({
           messages: [...prev.messages, assistantMsg],
           activity: prev.activity.includes(today) ? prev.activity : [...prev.activity, today],
         }));
-        if (readAloud) speakBrowserText(res.text);
+        if (readAloud) speakBrowserText(replyText);
         return;
       }
 
-      // Step 2: If skills not set yet, build roadmap in a single Gemini call (Skills Check runs on demand to save free-tier quota)
+      // Step 2 (Local-first, 0 AI quota): Build prioritized Skill-Gap Roadmap & 4-week study plan locally without spending free-tier quota
       if (student.step === 'ask_skills') {
-        const rmRes = await api.buildRoadmap({ uid: student.uid, role: student.role, skills: text });
-        const rd = rmRes.roadmap;
-        const assessment = null;
+        const rd = buildFallbackRoadmapData(student.role, text, null);
         const summaryLines = [
-          rd?.summary || `Your 4-week study plan for **${student.role}** is ready.`,
-          'Open **Skills Check** next whenever you are ready to verify your skills honestly, or jump straight into **Timed Mock Paper** or **Rapid Quiz**.',
+          rd.summary || `Your 4-week study plan for **${student.role}** is ready.`,
+          'Open **Path Explorer** to inspect your prioritized **Skill-Gap Roadmap**, verify your baseline in **Skills Check**, or ask me any subject doubt right here.',
           'Your roadmap is saved under **Study Plan**, and from now on I will suggest your weakest topic for quizzes and timed mock papers.',
         ].join('\n\n');
 
@@ -112,9 +109,9 @@ export function CoachView({
           ...prev,
           skills: text,
           roadmap_data: rd,
-          topics: rd?.topics || prev.topics,
-          exam_duration: Number(rd?.exam_duration_minutes) || 60,
-          assessment,
+          topics: rd.topics?.length ? rd.topics : prev.topics,
+          exam_duration: Number(rd.exam_duration_minutes) || 60,
+          assessment: null,
           step: 'coach_mode',
           messages: [...prev.messages, assistantMsg],
           activity: prev.activity.includes(today) ? prev.activity : [...prev.activity, today],

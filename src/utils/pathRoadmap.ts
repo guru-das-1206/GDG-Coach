@@ -408,6 +408,23 @@ export function sanitizeProfileForFirestore(uid: string, student: StudentData): 
     messages: cleanMapList(student.messages, 120),
     daily_micro_goal: sanitizeMicroGoal(student.daily_micro_goal),
     badge_unlock_dates: badgeUnlockDates,
+    active_exam:
+      student.active_exam &&
+      typeof student.active_exam === 'object' &&
+      Array.isArray(student.active_exam.qs) &&
+      student.active_exam.qs.length > 0
+        ? {
+            id: Number(student.active_exam.id) || Date.now(),
+            qs: student.active_exam.qs.slice(0, 30),
+            endTimeMs: Number(student.active_exam.endTimeMs) || Date.now() + 15 * 60_000,
+            minutes: Math.max(5, Math.min(360, Math.round(Number(student.active_exam.minutes) || 15))),
+            subject:
+              typeof student.active_exam.subject === 'string'
+                ? student.active_exam.subject.slice(0, 140)
+                : null,
+            dropped: Math.max(0, Math.round(Number(student.active_exam.dropped) || 0)),
+          }
+        : undefined,
   };
 
   const cleanObj: Record<string, unknown> = {
@@ -454,6 +471,13 @@ export function hydrateProfileFromFirestore(uid: string, raw: Record<string, unk
       ws.badge_unlock_dates && typeof ws.badge_unlock_dates === 'object' && !Array.isArray(ws.badge_unlock_dates)
         ? (ws.badge_unlock_dates as Record<string, string>)
         : {},
-    active_exam: null,
+    active_exam:
+      ws.active_exam &&
+      typeof ws.active_exam === 'object' &&
+      !Array.isArray(ws.active_exam) &&
+      Array.isArray((ws.active_exam as { qs?: unknown[] }).qs) &&
+      ((ws.active_exam as { qs: unknown[] }).qs.length > 0)
+        ? (ws.active_exam as StudentData['active_exam'])
+        : null,
   };
 }

@@ -19,6 +19,7 @@ import {
   type AiErrorInfo,
 } from './src/utils/aiHelpers.ts';
 import { cleanTranscriptOutput, normalizeAudioMimeType, parseMarketInsightsMarkdown } from './src/utils/marketInsights.ts';
+import { createRequestQueue, runWithExponentialBackoff } from './src/utils/geminiQueue.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,6 +102,13 @@ function setCampusCache(namespace: string, key: string, value: unknown): void {
 
 // Track per-model 429 cooldown windows so rate-limited models are not repeatedly hammered
 const modelCooldownUntil = new Map<string, number>();
+
+// Paced request queue for outbound Gemini API calls to avoid concurrent free-tier RPM bursts
+const geminiRequestQueue = createRequestQueue({
+  concurrency: 1,
+  minIntervalMs: 1100,
+  maxQueueSize: 40,
+});
 
 function parseStructuredSyllabusText(
   rawText: string,
@@ -397,20 +405,7 @@ async function callGemini(opts: CallGeminiOptions): Promise<GeminiResult> {
   // Route Search Grounding to gemini-4-hydrogen first; route routine text/JSON to gemini-3.1-flash-lite first
   const preferredOrder = opts.useSearch ? [FLASH_MODEL, LITE_MODEL] : [LITE_MODEL, FLASH_MODEL];
   const now = Date.now();
-  const availableModels = preferredOrder.filter((m) => (modelCooldownUntil.get(m) ?? 0) <= now);
-
-  if (availableModels.length === 0) {
-    const soonestMs = Math.min(...preferredOrder.map((m) => (modelCooldownUntil.get(m) ?? now) - now));
-    const waitSec = Math.max(5, Math.ceil(soonestMs / 1000));
-    const cooldownErr: AiErrorInfo = {
-      status: 429,
-      code: 'quota_429',
-      message: `Free-tier Gemini quota is cooling down (~${waitSec}s remaining).`,
-      guidance: `Retry in about ${waitSec} seconds, or use the Offline Campus Question Paper / Rapid Quiz (0 AI quota) right away.`,
-      retryAfterSeconds: waitSec,
-    };
-    throw cooldownErr;
-  }
+  const availableModels = selectAvailableModels(preferredOrder, modelCooldownUntil, now);
 
   let lastErr: unknown = null;
   for (let i = 0; i < availableModels.length; i++) {
@@ -432,11 +427,32 @@ async function callGemini(opts: CallGeminiOptions): Promise<GeminiResult> {
     }
 
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config,
-      });
+      const response = await runWithExponentialBackoff(
+        () =>
+          geminiRequestQueue.enqueue(() =>
+            ai.models.generateContent({
+              model,
+              contents,
+              config,
+            })
+          ),
+        {
+          maxRetries: 2,
+          baseDelayMs: 1200,
+          maxDelayMs: 6000,
+          jitterRatio: 0.2,
+          shouldRetry: (err) => {
+            const info = classifyGeminiError(err);
+            // Retry transient per-minute 429s and 503s with exponential backoff; fail over immediately on daily quota or 404/403
+            if (info.status === 503) return { retry: true };
+            if (info.status === 429 && !info.isDailyQuota) {
+              const boundedRetry = info.retryAfterSeconds && info.retryAfterSeconds <= 8 ? info.retryAfterSeconds : undefined;
+              return { retry: true, retryAfterSeconds: boundedRetry };
+            }
+            return { retry: false };
+          },
+        }
+      );
       const text = (response.text ?? '').trim();
       if (!text) {
         throw new Error(`Model ${model} returned an empty response.`);
@@ -624,6 +640,8 @@ function sendAiError(res: Response, err: unknown): void {
     error: info.message,
     code: info.code,
     guidance: info.guidance,
+    retryAfterSeconds: info.retryAfterSeconds,
+    isDailyQuota: Boolean(info.isDailyQuota),
   });
 }
 
@@ -634,6 +652,11 @@ app.use((_req, res, next) => {
   // Advertise self-origin microphone allowance for voice recording & interview features
   res.setHeader('Permissions-Policy', 'microphone=(self)');
   next();
+});
+
+// Lightweight zero-AI-quota health check for Render / Cloud Run readiness probes
+app.get('/api/healthz', (_req, res) => {
+  res.json({ ok: true, status: 'ready' });
 });
 
 // Rate limit middleware for AI endpoints
@@ -1759,17 +1782,37 @@ app.post('/api/ai/transcribe', async (req, res) => {
     for (let i = 0; i < modelsToTry.length; i++) {
       const model = modelsToTry[i];
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents: {
-            parts: [audioPart, promptPart],
-          },
-          config: {
-            thinkingConfig: {
-              thinkingLevel: model === LITE_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+        const response = await runWithExponentialBackoff(
+          () =>
+            geminiRequestQueue.enqueue(() =>
+              ai.models.generateContent({
+                model,
+                contents: {
+                  parts: [audioPart, promptPart],
+                },
+                config: {
+                  thinkingConfig: {
+                    thinkingLevel: model === LITE_MODEL ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+                  },
+                },
+              })
+            ),
+          {
+            maxRetries: 2,
+            baseDelayMs: 1200,
+            maxDelayMs: 5000,
+            jitterRatio: 0.2,
+            shouldRetry: (err) => {
+              const info = classifyGeminiError(err);
+              if (info.status === 503) return { retry: true };
+              if (info.status === 429 && !info.isDailyQuota) {
+                const boundedRetry = info.retryAfterSeconds && info.retryAfterSeconds <= 8 ? info.retryAfterSeconds : undefined;
+                return { retry: true, retryAfterSeconds: boundedRetry };
+              }
+              return { retry: false };
             },
-          },
-        });
+          }
+        );
         audioModelCooldownUntil.delete(model);
         const transcript = cleanTranscriptOutput(response.text);
         res.json({ transcript, model });

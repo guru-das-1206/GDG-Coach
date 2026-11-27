@@ -14,24 +14,129 @@ import type {
   StudentData,
 } from '../types';
 
+import { createRequestQueue, runWithExponentialBackoff } from '../utils/geminiQueue';
+import {
+  classifyApiRetryDecision,
+  createSessionRateLimitTracker,
+  parseRetryAfterHeader,
+  type ApiRateLimitScope,
+  type ApiRateLimitState,
+} from '../utils/apiRetryPolicy';
+import { getLocalAiCache, setLocalAiCache } from '../utils/localFirstStore';
+
+function resolveSafeApiBase(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || /\s/.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+const API_BASE = resolveSafeApiBase(
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL
+);
+
+interface ApiRetryRuntimeConfig {
+  aiMaxRetries: number;
+  aiBaseDelayMs: number;
+  aiMaxDelayMs: number;
+  standardMaxRetries: number;
+  standardBaseDelayMs: number;
+  standardMaxDelayMs: number;
+  jitterRatio: number;
+  sleepFn?: (ms: number) => Promise<void>;
+  randomFn?: () => number;
+}
+
+const DEFAULT_RETRY_RUNTIME: ApiRetryRuntimeConfig = {
+  aiMaxRetries: 3,
+  aiBaseDelayMs: 1200,
+  aiMaxDelayMs: 10_000,
+  standardMaxRetries: 3,
+  standardBaseDelayMs: 700,
+  standardMaxDelayMs: 6000,
+  jitterRatio: 0.2,
+};
+
+let retryRuntime: ApiRetryRuntimeConfig = { ...DEFAULT_RETRY_RUNTIME };
+
+// Client-side paced queue for Gemini AI routes so rapid clicks never trigger burst 429s
+let clientAiQueue = createRequestQueue({
+  concurrency: 1,
+  minIntervalMs: 900,
+  maxQueueSize: 20,
+});
+
+const sessionRateLimitTracker = createSessionRateLimitTracker();
+
+export function getApiRateLimitStatus(): ApiRateLimitState {
+  return sessionRateLimitTracker.getState();
+}
+
+export function subscribeApiRateLimitStatus(listener: (state: ApiRateLimitState) => void): () => void {
+  return sessionRateLimitTracker.subscribe(listener);
+}
+
+export function resetSessionRateLimit(): void {
+  sessionRateLimitTracker.reset();
+}
+
+/**
+ * Allows deterministic unit tests to override retry timing / queue spacing without waiting real seconds.
+ */
+export function configureApiRetryRuntime(
+  overrides: Partial<ApiRetryRuntimeConfig> & { aiMinIntervalMs?: number } = {}
+): void {
+  const { aiMinIntervalMs, ...rest } = overrides;
+  retryRuntime = { ...DEFAULT_RETRY_RUNTIME, ...rest };
+  clientAiQueue = createRequestQueue({
+    concurrency: 1,
+    minIntervalMs: aiMinIntervalMs ?? 900,
+    maxQueueSize: 20,
+    sleepFn: retryRuntime.sleepFn,
+  });
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;
   guidance?: string;
+  retryAfterSeconds?: number;
+  isDailyQuota?: boolean;
+  isSessionLimitReached?: boolean;
+  attempts?: number;
 
-  constructor(message: string, status: number, code?: string, guidance?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    guidance?: string,
+    retryAfterSeconds?: number,
+    isDailyQuota?: boolean,
+    isSessionLimitReached?: boolean,
+    attempts?: number
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.guidance = guidance;
+    this.retryAfterSeconds = retryAfterSeconds;
+    this.isDailyQuota = isDailyQuota;
+    this.isSessionLimitReached = isSessionLimitReached;
+    this.attempts = attempts;
   }
 }
 
-async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 45_000): Promise<T> {
+async function rawApiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 45_000): Promise<T> {
+  const fullUrl = API_BASE && url.startsWith('/') ? `${API_BASE}${url}` : url;
   const controller = new AbortController();
-  const timer = typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(fullUrl, {
       ...options,
       signal: options.signal ?? controller.signal,
       headers: {
@@ -41,11 +146,20 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      const headerRetryAfter = parseRetryAfterHeader(res.headers?.get?.('Retry-After'));
+      const bodyRetryAfter =
+        typeof data?.retryAfterSeconds === 'number' && Number.isFinite(data.retryAfterSeconds) && data.retryAfterSeconds > 0
+          ? data.retryAfterSeconds
+          : undefined;
+      const retryAfterSeconds = bodyRetryAfter ?? headerRetryAfter;
+
       throw new ApiError(
         data?.error || `Request failed (${res.status})`,
         res.status,
         data?.code,
-        data?.guidance
+        data?.guidance,
+        retryAfterSeconds,
+        Boolean(data?.isDailyQuota)
       );
     }
     return data as T;
@@ -66,8 +180,143 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
       'Check your connection and try again.'
     );
   } finally {
-    if (timer !== null) window.clearTimeout(timer);
+    globalThis.clearTimeout(timer);
   }
+}
+
+async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 45_000): Promise<T> {
+  const isAiRoute = url.startsWith('/api/ai/');
+  const scope: ApiRateLimitScope = isAiRoute ? 'ai' : 'api';
+
+  // Fail fast if this scope's rate limit has already been permanently reached for the session
+  if (sessionRateLimitTracker.isExhaustedFor(url)) {
+    const state = sessionRateLimitTracker.getState();
+    throw new ApiError(
+      state.message || 'Rate limit has been permanently reached for this session.',
+      429,
+      'session_rate_limit',
+      state.guidance,
+      state.retryAfterSeconds,
+      true,
+      true,
+      0
+    );
+  }
+
+  const maxRetries = isAiRoute ? retryRuntime.aiMaxRetries : retryRuntime.standardMaxRetries;
+  const baseDelayMs = isAiRoute ? retryRuntime.aiBaseDelayMs : retryRuntime.standardBaseDelayMs;
+  const maxDelayMs = isAiRoute ? retryRuntime.aiMaxDelayMs : retryRuntime.standardMaxDelayMs;
+
+  let attemptsMade = 0;
+
+  const executeWithBackoff = () => {
+    if (sessionRateLimitTracker.isExhaustedFor(url)) {
+      const state = sessionRateLimitTracker.getState();
+      return Promise.reject(
+        new ApiError(
+          state.message || 'Rate limit has been permanently reached for this session.',
+          429,
+          'session_rate_limit',
+          state.guidance,
+          state.retryAfterSeconds,
+          true,
+          true,
+          0
+        )
+      );
+    }
+
+    return runWithExponentialBackoff(
+      () => {
+        attemptsMade++;
+        return rawApiFetch<T>(url, options, timeoutMs);
+      },
+      {
+        maxRetries,
+        baseDelayMs,
+        maxDelayMs,
+        jitterRatio: retryRuntime.jitterRatio,
+        sleepFn: retryRuntime.sleepFn,
+        randomFn: retryRuntime.randomFn,
+        shouldRetry: (err, attempt) => {
+          if (options.signal?.aborted) return { retry: false };
+          if (!(err instanceof ApiError)) return { retry: false };
+          const decision = classifyApiRetryDecision(err, attempt, maxRetries);
+          return { retry: decision.retry, retryAfterSeconds: decision.retryAfterSeconds };
+        },
+        onRetry: (err, attempt, delayMs) => {
+          if (err instanceof ApiError && err.status === 429) {
+            sessionRateLimitTracker.markRetrying({
+              endpoint: url,
+              scope,
+              attempt: attempt + 1,
+              maxRetries,
+              delayMs,
+              retryAfterSeconds: err.retryAfterSeconds,
+            });
+          }
+        },
+      }
+    );
+  };
+
+  try {
+    const result = isAiRoute ? await clientAiQueue.enqueue(executeWithBackoff) : await executeWithBackoff();
+    sessionRateLimitTracker.markRecovered();
+    return result;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) {
+      const permanentMessage =
+        err.isDailyQuota || err.code === 'quota_daily'
+          ? err.message || 'Your AI rate limit has been permanently reached for this session.'
+          : scope === 'ai'
+            ? `AI rate limit reached permanently for this session after ${attemptsMade} attempt${attemptsMade === 1 ? '' : 's'}.`
+            : `API rate limit reached permanently for this session after ${attemptsMade} attempt${attemptsMade === 1 ? '' : 's'}.`;
+
+      const permanentGuidance =
+        err.guidance ||
+        'Your offline-ready Study Plan, Skill-Gap Roadmap, and local practice tools continue to work without AI quota. You can retry later or start a new session once quota resets.';
+
+      const exhausted = sessionRateLimitTracker.markExhausted({
+        endpoint: url,
+        scope,
+        message: permanentMessage,
+        guidance: permanentGuidance,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+
+      throw new ApiError(
+        exhausted.message,
+        429,
+        'session_rate_limit',
+        exhausted.guidance,
+        exhausted.retryAfterSeconds,
+        true,
+        true,
+        attemptsMade
+      );
+    }
+
+    sessionRateLimitTracker.markRecovered();
+    throw err;
+  }
+}
+
+async function cachedAiFetch<T>(
+  namespace: string,
+  cacheParts: Array<string | number | boolean | undefined | null>,
+  fetcher: () => Promise<T>,
+  opts: { forceFresh?: boolean; ttlMs?: number } = {}
+): Promise<T> {
+  if (!opts.forceFresh) {
+    const localHit = getLocalAiCache<T>(namespace, cacheParts);
+    if (localHit !== null) {
+      return localHit;
+    }
+  }
+  const fresh = await fetcher();
+  setLocalAiCache(namespace, cacheParts, fresh, opts.ttlMs ?? 12 * 60 * 60 * 1000);
+  return fresh;
 }
 
 export async function fileToPayload(file: File): Promise<{ base64: string; mimeType: string; name: string }> {
@@ -133,26 +382,50 @@ export const api = {
   }) => apiFetch<{ text: string; model: string; sources: GroundingSource[] }>('/api/ai/coach', { method: 'POST', body: JSON.stringify(payload) }),
 
   explorePaths: (payload: { uid: string; studentName: string; profile: ExplorerProfileInput }) =>
-    apiFetch<{ paths: ExploredPath[]; model: string; date: string }>('/api/ai/explore-paths', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    cachedAiFetch(
+      'explore_paths',
+      [
+        payload.profile.qualification,
+        payload.profile.interests,
+        payload.profile.skills,
+        payload.profile.location,
+        payload.profile.budget,
+      ],
+      () =>
+        apiFetch<{ paths: ExploredPath[]; model: string; date: string }>('/api/ai/explore-paths', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      { ttlMs: 12 * 60 * 60 * 1000 }
+    ),
 
   verifyPath: (payload: { uid: string; title: string; location: string }) =>
-    apiFetch<{ text: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/verify-path', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    cachedAiFetch(
+      'verify_path',
+      [payload.title, payload.location],
+      () =>
+        apiFetch<{ text: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/verify-path', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      { ttlMs: 24 * 60 * 60 * 1000 }
+    ),
 
   compareGoals: (payload: {
     uid: string;
     goals: Array<{ title: string; category: string; readiness: number }>;
     profileSummary: string;
   }) =>
-    apiFetch<{ summary: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/compare-goals', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    cachedAiFetch(
+      'compare_goals',
+      [payload.goals.map((g) => g.title).join('|'), payload.profileSummary.slice(0, 120)],
+      () =>
+        apiFetch<{ summary: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/compare-goals', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      { ttlMs: 12 * 60 * 60 * 1000 }
+    ),
 
   fetchMarketInsights: (payload: {
     uid: string;
@@ -161,17 +434,23 @@ export const api = {
     qualification?: string;
     forceFresh?: boolean;
   }) =>
-    apiFetch<{
-      rawText: string;
-      sections: MarketInsightSection[];
-      sources: GroundingSource[];
-      date: string;
-      model: string;
-      cached?: boolean;
-    }>('/api/ai/market-insights', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    cachedAiFetch(
+      'market_insights',
+      [payload.goal, payload.location, payload.qualification],
+      () =>
+        apiFetch<{
+          rawText: string;
+          sections: MarketInsightSection[];
+          sources: GroundingSource[];
+          date: string;
+          model: string;
+          cached?: boolean;
+        }>('/api/ai/market-insights', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      { forceFresh: payload.forceFresh, ttlMs: 24 * 60 * 60 * 1000 }
+    ),
 
   transcribeAudio: (payload: { uid?: string; audioBase64: string; mimeType: string; language?: string }) =>
     apiFetch<{ transcript: string; model: string }>('/api/ai/transcribe', {
@@ -180,13 +459,28 @@ export const api = {
     }),
 
   buildRoadmap: (payload: { uid: string; role: string; skills: string }) =>
-    apiFetch<{ roadmap: RoadmapData; model: string }>('/api/ai/roadmap', { method: 'POST', body: JSON.stringify(payload) }),
+    cachedAiFetch(
+      'roadmap',
+      [payload.role, payload.skills.slice(0, 120)],
+      () =>
+        apiFetch<{ roadmap: RoadmapData; model: string }>('/api/ai/roadmap', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      { ttlMs: 24 * 60 * 60 * 1000 }
+    ),
 
   assessSkills: (payload: { uid: string; role: string; skills: string }) =>
-    apiFetch<{ assessment: SkillAssessment; model: string; date: string }>('/api/ai/assess-skills', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    cachedAiFetch(
+      'assess_skills',
+      [payload.role, payload.skills.slice(0, 140)],
+      () =>
+        apiFetch<{ assessment: SkillAssessment; model: string; date: string }>('/api/ai/assess-skills', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+      { ttlMs: 24 * 60 * 60 * 1000 }
+    ),
 
   generateSkillsCheck: (payload: { uid: string; role: string; skills: string; areas: string[]; forceFresh?: boolean }) =>
     apiFetch<{ questions: SkillCheckQuestion[]; dropped: number; model: string; cached?: boolean }>('/api/ai/skills-check-generate', {
@@ -272,18 +566,24 @@ export const api = {
   }) => apiFetch<{ answer: string; model: string }>('/api/ai/doubt', { method: 'POST', body: JSON.stringify(payload) }),
 
   buildSkillProject: (payload: { uid: string; role: string; skill: string }) =>
-    apiFetch<{
-      project: {
-        title: string;
-        why: string;
-        tools: Array<{ name: string; how_to_use: string }>;
-        steps: string[];
-        deliverable: string;
-        search_keywords: string[];
-      };
-      research: string;
-      sources: GroundingSource[];
-    }>('/api/ai/skill-project', { method: 'POST', body: JSON.stringify(payload) }),
+    cachedAiFetch(
+      'skill_project',
+      [payload.role, payload.skill],
+      () =>
+        apiFetch<{
+          project: {
+            title: string;
+            why: string;
+            tools: Array<{ name: string; how_to_use: string }>;
+            steps: string[];
+            deliverable: string;
+            search_keywords: string[];
+          };
+          research: string;
+          sources: GroundingSource[];
+        }>('/api/ai/skill-project', { method: 'POST', body: JSON.stringify(payload) }),
+      { ttlMs: 24 * 60 * 60 * 1000 }
+    ),
 
   generateSkillViva: (payload: {
     uid: string;
@@ -304,11 +604,17 @@ export const api = {
   }) => apiFetch<{ review: { passed: boolean; feedback: string } }>('/api/ai/skill-review', { method: 'POST', body: JSON.stringify(payload) }),
 
   fetchOfficialSyllabus: (payload: { uid: string; role: string }) =>
-    apiFetch<{
-      parsed: { exam?: string; subjects?: Array<{ subject: string; units: Array<{ unit: string; topics: string[] }> }> };
-      sources: GroundingSource[];
-      rawText: string;
-    }>('/api/ai/syllabus-official', { method: 'POST', body: JSON.stringify(payload) }),
+    cachedAiFetch(
+      'official_syllabus',
+      [payload.role],
+      () =>
+        apiFetch<{
+          parsed: { exam?: string; subjects?: Array<{ subject: string; units: Array<{ unit: string; topics: string[] }> }> };
+          sources: GroundingSource[];
+          rawText: string;
+        }>('/api/ai/syllabus-official', { method: 'POST', body: JSON.stringify(payload) }),
+      { ttlMs: 24 * 60 * 60 * 1000 }
+    ),
 
   uploadSyllabus: (payload: {
     uid: string;

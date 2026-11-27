@@ -6,6 +6,7 @@ import {
   buildReadinessTrendSeries,
   buildVisualRoadmapPhases,
   classifyCostTier,
+  hydrateProfileFromFirestore,
   sanitizeProfileForFirestore,
 } from './pathRoadmap';
 
@@ -87,4 +88,33 @@ test('sanitizeProfileForFirestore enforces compact envelope, max lengths, and bo
   assert.equal((ws.compared_path_ids as string[]).length, 4);
   assert.equal((ws.topics as string[]).length, 40);
   assert.equal(clean.uid, 'uid_123');
+});
+
+test('active_exam survives sanitizeProfileForFirestore and hydrateProfileFromFirestore without vanishing', () => {
+  const demo = createDemoStudent('uid_exam');
+  demo.active_exam = {
+    id: 987654,
+    qs: [
+      {
+        type: 'mcq',
+        topic: 'Physics Mechanics',
+        question: 'What is SI unit of force?',
+        options: ['A) Joule', 'B) Newton', 'C) Watt', 'D) Pascal'],
+        answer: 'B',
+        marks: 1,
+      },
+    ],
+    endTimeMs: 9999999999999,
+    minutes: 15,
+    subject: 'Physics',
+    dropped: 0,
+  };
+
+  const sanitized = sanitizeProfileForFirestore('uid_exam', demo);
+  const hydrated = hydrateProfileFromFirestore('uid_exam', sanitized);
+
+  assert.ok(hydrated.active_exam, 'active_exam must be restored after Firestore round-trip');
+  assert.equal(hydrated.active_exam?.id, 987654);
+  assert.equal(hydrated.active_exam?.qs.length, 1);
+  assert.equal(hydrated.active_exam?.subject, 'Physics');
 });

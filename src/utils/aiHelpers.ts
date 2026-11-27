@@ -4,6 +4,7 @@ export interface AiErrorInfo {
   message: string;
   guidance: string;
   retryAfterSeconds?: number;
+  isDailyQuota?: boolean;
 }
 
 /**
@@ -216,6 +217,18 @@ export function formatFriendlyGeminiError(err: unknown): AiErrorInfo {
 
   if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate[- ]limit/i.test(raw)) {
     const retryAfterSeconds = extractRetrySeconds(raw);
+    const isDailyQuota = /per\s*day|PerDay|daily|GenerateRequestsPerDay|limit:\s*0\b/i.test(raw);
+    if (isDailyQuota) {
+      return {
+        status: 429,
+        code: 'quota_429',
+        message: 'Daily free-tier AI quota is exhausted for this key right now.',
+        guidance:
+          'Daily free-tier limits reset the next day (midnight Pacific Time) rather than after 60 seconds. Use all built-in offline practice banks, starter paths, and worked examples at 0 AI quota, or select a billing-enabled key in Settings > Secrets for higher limits.',
+        retryAfterSeconds,
+        isDailyQuota: true,
+      };
+    }
     const waitHint = retryAfterSeconds
       ? `Please wait about ${retryAfterSeconds} seconds and try again.`
       : 'Please wait 30–60 seconds and try again.';
@@ -224,8 +237,9 @@ export function formatFriendlyGeminiError(err: unknown): AiErrorInfo {
       code: 'quota_429',
       message: `Free-tier AI rate limit reached right now. ${waitHint}`,
       guidance:
-        'Madam Shama is configured for zero-cost free-tier usage (no billing required). During busy campus sessions, pacing requests a few seconds apart keeps everyone running smoothly.',
+        'Madam Shama queues and backs off requests automatically for free-tier usage. During busy sessions, use any built-in offline mode (0 AI quota) or select a billing-enabled key in Settings > Secrets.',
       retryAfterSeconds,
+      isDailyQuota: false,
     };
   }
 
@@ -338,11 +352,15 @@ export function getModelFailoverAction(info: AiErrorInfo): ModelFailoverDecision
     return { abortAll: false, cooldownMs: 30 * 60 * 1000, retryNext: true, delayMs: 0 };
   }
   if (info.status === 429) {
-    const cooldownSec = Math.min(120, Math.max(30, info.retryAfterSeconds ?? 45));
-    return { abortAll: false, cooldownMs: cooldownSec * 1000, retryNext: true, delayMs: 500 };
+    if (info.isDailyQuota) {
+      // Put this specific model on a 10-minute cooldown and fail over immediately to the alternate model's separate quota bucket
+      return { abortAll: false, cooldownMs: 10 * 60 * 1000, retryNext: true, delayMs: 0 };
+    }
+    const cooldownSec = Math.min(60, Math.max(15, info.retryAfterSeconds ?? 25));
+    return { abortAll: false, cooldownMs: cooldownSec * 1000, retryNext: true, delayMs: 400 };
   }
   if (info.status === 503) {
-    return { abortAll: false, cooldownMs: 0, retryNext: true, delayMs: 500 };
+    return { abortAll: false, cooldownMs: 0, retryNext: true, delayMs: 400 };
   }
   return { abortAll: false, cooldownMs: 0, retryNext: true, delayMs: 250 };
 }

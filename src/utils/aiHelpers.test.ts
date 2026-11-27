@@ -139,6 +139,17 @@ test('getModelFailoverAction retries alternate stable model on 404/403/429 and a
   const actBadKey = getModelFailoverAction({ status: 400, code: 'invalid_key', message: 'Bad key', guidance: '' });
   assert.equal(actBadKey.abortAll, true);
   assert.equal(actBadKey.retryNext, false);
+
+  const dailyInfo = formatFriendlyGeminiError(
+    new Error('429 RESOURCE_EXHAUSTED: GenerateRequestsPerDayPerProjectPerModel-FreeTier limit: 0')
+  );
+  assert.equal(dailyInfo.status, 429);
+  assert.equal(dailyInfo.isDailyQuota, true);
+  assert.ok(dailyInfo.message.toLowerCase().includes('daily'));
+  const actDaily = getModelFailoverAction(dailyInfo);
+  assert.equal(actDaily.retryNext, true);
+  assert.equal(actDaily.delayMs, 0);
+  assert.equal(actDaily.cooldownMs, 10 * 60 * 1000);
 });
 
 test('selectAvailableModels skips cooled-down models and falls back if all are cooled down', () => {

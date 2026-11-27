@@ -17,6 +17,7 @@ import { buildFallbackRoadmapData } from './utils/skillGapRoadmap';
 import { computeEvidenceReadiness, computeReadinessScore, getLevelForScore, getStreakDays } from './utils/readiness';
 import { getTodayIsoDate, shouldShowMicroGoalPopup } from './utils/microGoal';
 import { evaluateBadges } from './utils/badges';
+import { clearLocalProfile, loadLocalProfile, saveLocalProfile } from './utils/localFirstStore';
 import type { ExploredPath } from './types';
 import { CoachView } from './components/CoachView';
 import { PathExplorerView } from './components/PathExplorerView';
@@ -27,6 +28,7 @@ import { LibraryView, ProgressView, StudyPlanView } from './components/PlanLibra
 import { MentorDashboardView } from './components/MentorDashboardView';
 import { PeerRoomsView } from './components/PeerRoomsView';
 import { DailyMicroGoalBar, MicroGoalModal } from './components/MicroGoalModal';
+import { ApiRateLimitBanner } from './components/ApiRateLimitBanner';
 import { SuccessConfetti } from './components/SuccessConfetti';
 import {
   Award,
@@ -207,6 +209,21 @@ export default function App() {
     const today = new Date().toISOString().slice(0, 10);
 
     if (firebaseUser) {
+      // Local-first immediate hydration before Firestore snapshot arrives
+      const localCached = loadLocalProfile(firebaseUser.uid);
+      if (localCached) {
+        skipNextSaveRef.current = true;
+        suppressBadgeToastRef.current = true;
+        setStudent({
+          ...localCached,
+          uid: firebaseUser.uid,
+          displayName: localCached.displayName || firebaseUser.displayName || 'Student',
+          notice_ok: autostart ? true : localCached.notice_ok,
+        });
+        hydratedRef.current = true;
+        setHydrating(false);
+      }
+
       let initialized = false;
       const unsubProfile = subscribeStudentProfile(
         firebaseUser.uid,
@@ -217,24 +234,36 @@ export default function App() {
               : [...(cloudProfile.activity || []), today];
             skipNextSaveRef.current = true;
             suppressBadgeToastRef.current = true;
-            setStudent({
-              ...cloudProfile,
-              uid: firebaseUser.uid,
-              displayName: cloudProfile.displayName || firebaseUser.displayName || 'Student',
-              notice_ok: autostart ? true : cloudProfile.notice_ok,
-              activity: nextActivity,
-              last_visit: today,
+            setStudent((prev) => {
+              // Never wipe an in-progress local timed mock paper when an older cloud snapshot arrives
+              const preservedExam =
+                cloudProfile.active_exam ??
+                (prev && prev.uid === firebaseUser.uid && prev.active_exam ? prev.active_exam : null);
+              const merged: StudentData = {
+                ...cloudProfile,
+                uid: firebaseUser.uid,
+                displayName: cloudProfile.displayName || firebaseUser.displayName || 'Student',
+                notice_ok: autostart ? true : cloudProfile.notice_ok,
+                activity: nextActivity,
+                last_visit: today,
+                active_exam: preservedExam,
+              };
+              saveLocalProfile(firebaseUser.uid, merged);
+              return merged;
             });
             setCloudSynced(true);
           } else if (!initialized) {
-            const initial = autostart
-              ? { ...createDemoStudent(firebaseUser.uid), displayName: firebaseUser.displayName || 'Ananya Sharma' }
-              : {
-                  ...createBlankStudent(firebaseUser.uid, firebaseUser.displayName || 'Student'),
-                  notice_ok: true,
-                };
+            const initial =
+              localCached ||
+              (autostart
+                ? { ...createDemoStudent(firebaseUser.uid), displayName: firebaseUser.displayName || 'Ananya Sharma' }
+                : {
+                    ...createBlankStudent(firebaseUser.uid, firebaseUser.displayName || 'Student'),
+                    notice_ok: true,
+                  });
             skipNextSaveRef.current = true;
             suppressBadgeToastRef.current = true;
+            saveLocalProfile(firebaseUser.uid, initial);
             setStudent(initial);
             saveStudentProfileToFirestore(firebaseUser.uid, initial)
               .then(() => setCloudSynced(true))
@@ -260,9 +289,24 @@ export default function App() {
       };
     }
 
-    // Guest / local mode
+    // Guest / local-first mode: hydrate instantaneously from localStorage, then reconcile with server backup
     setCloudSynced(false);
     const uid = getOrCreateUid();
+    const localGuest = loadLocalProfile(uid);
+    if (localGuest) {
+      const nextActivity = localGuest.activity?.includes(today)
+        ? localGuest.activity
+        : [...(localGuest.activity || []), today];
+      setStudent({
+        ...localGuest,
+        notice_ok: autostart ? true : localGuest.notice_ok,
+        activity: nextActivity,
+        last_visit: today,
+      });
+      hydratedRef.current = true;
+      setHydrating(false);
+    }
+
     let active = true;
     api
       .loadProfile(uid)
@@ -273,23 +317,37 @@ export default function App() {
           const nextActivity = loaded.activity?.includes(today)
             ? loaded.activity
             : [...(loaded.activity || []), today];
-          setStudent({
-            ...loaded,
-            notice_ok: autostart ? true : loaded.notice_ok,
-            activity: nextActivity,
-            last_visit: today,
+          setStudent((prev) => {
+            if (prev && prev.uid === uid && prev.active_exam && !loaded.active_exam) {
+              return prev;
+            }
+            const next: StudentData = {
+              ...loaded,
+              notice_ok: autostart ? true : loaded.notice_ok,
+              activity: nextActivity,
+              last_visit: today,
+            };
+            saveLocalProfile(uid, next);
+            return next;
           });
-        } else if (autostart) {
-          const demo = createDemoStudent(uid);
-          setStudent(demo);
-          api.saveProfile(uid, demo).catch(() => {});
-        } else {
-          setStudent(createBlankStudent(uid));
+        } else if (!localGuest) {
+          if (autostart) {
+            const demo = createDemoStudent(uid);
+            saveLocalProfile(uid, demo);
+            setStudent(demo);
+            api.saveProfile(uid, demo).catch(() => {});
+          } else {
+            const blank = createBlankStudent(uid);
+            saveLocalProfile(uid, blank);
+            setStudent(blank);
+          }
         }
       })
       .catch(() => {
-        if (!active) return;
-        setStudent(autostart ? createDemoStudent(uid) : createBlankStudent(uid));
+        if (!active || localGuest) return;
+        const fallback = autostart ? createDemoStudent(uid) : createBlankStudent(uid);
+        saveLocalProfile(uid, fallback);
+        setStudent(fallback);
       })
       .finally(() => {
         if (active) {
@@ -303,9 +361,10 @@ export default function App() {
     };
   }, [authReady, firebaseUser]);
 
-  // Debounced persistence to Firestore (when signed in) + local API
+  // Local-first immediate persistence + debounced background sync to Firestore & server API
   useEffect(() => {
     if (!hydratedRef.current || !student) return;
+    saveLocalProfile(student.uid, student);
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false;
       return;
@@ -319,7 +378,7 @@ export default function App() {
           .then(() => setCloudSynced(true))
           .catch(() => {});
       }
-    }, 450);
+    }, 650);
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
@@ -541,6 +600,7 @@ export default function App() {
     } catch {
       // Ignore if not saved yet
     }
+    clearLocalProfile(student.uid);
     const fresh = createBlankStudent(student.uid, firebaseUser?.displayName || 'Student');
     suppressBadgeToastRef.current = true;
     setStudent(fresh);
@@ -625,26 +685,7 @@ export default function App() {
       if (!options?.stayInExplorer) {
         setMode('skillcheck');
       }
-      notify(`Goal updated to "${title}". Skill-Gap Roadmap generated from your current skills.`);
-
-      // Enrich in background with Gemini roadmap when free-tier quota is available
-      void api
-        .buildRoadmap({ uid: student.uid, role: title, skills: skillsContext })
-        .then((roadmapRes) => {
-          if (!roadmapRes.roadmap) return;
-          updateStudent((prev) => {
-            if (prev.role !== title) return prev;
-            return {
-              ...prev,
-              roadmap_data: roadmapRes.roadmap,
-              topics: roadmapRes.roadmap?.topics?.length ? roadmapRes.roadmap.topics : prev.topics,
-              exam_duration: roadmapRes.roadmap?.exam_duration_minutes || prev.exam_duration,
-            };
-          });
-        })
-        .catch(() => {
-          // Instant zero-quota Skill-Gap Roadmap is already active
-        });
+      notify(`Goal updated to "${title}". Local-first Skill-Gap Roadmap generated (0 AI quota used).`);
     },
     [student, notify, updateStudent]
   );
@@ -1059,7 +1100,7 @@ export default function App() {
       )}
 
       {/* Main content area */}
-      <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden lg:pl-[260px]">
+      <div className="flex min-h-screen min-w-0 flex-col overflow-x-clip lg:pl-[260px]">
         {/* Top utility bar */}
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
@@ -1091,6 +1132,9 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {/* Sticky global rate-limit & retry notification banner */}
+        <ApiRateLimitBanner onNavigate={navigateTo} />
 
         {/* Active mode view */}
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:px-8">

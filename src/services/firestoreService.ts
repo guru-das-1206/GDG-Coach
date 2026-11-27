@@ -32,9 +32,15 @@ export function subscribeStudentProfile(
 ): Unsubscribe {
   const path = `studentProfiles/${uid}`;
   const ref = doc(db, 'studentProfiles', uid);
+  let deliveredInitial = false;
   return onSnapshot(
     ref,
     (snap) => {
+      // Skip local optimistic echo snapshots after initial load so rapid local state changes (like starting a Timed Mock Paper) are never clobbered
+      if (deliveredInitial && snap.metadata.hasPendingWrites) {
+        return;
+      }
+      deliveredInitial = true;
       if (snap.exists()) {
         // Only treat the document as server-committed once pending local writes settle
         if (!snap.metadata.hasPendingWrites) {

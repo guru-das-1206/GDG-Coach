@@ -609,9 +609,11 @@ export function MockPaperView({ student, onUpdateStudent, onNavigate, onNotify }
     };
 
     let analysis = 'Your paper has been marked below.';
-    if (isOfflinePaper) {
+    if (isOfflinePaper || shorts.length === 0) {
       analysis = applyLocalRubricGrading(
-        'Scored locally (0 AI quota used). MCQs are graded deterministically and written answers use a keyword rubric — compare carefully with the model answers below.'
+        isOfflinePaper
+          ? 'Scored locally (0 AI quota used). MCQs are graded deterministically and written answers use a keyword rubric — compare carefully with the model answers below.'
+          : 'Scored locally (0 AI quota used). All multiple-choice answers were verified deterministically against the answer key.'
       );
     } else {
       try {

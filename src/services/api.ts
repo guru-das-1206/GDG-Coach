@@ -1,6 +1,7 @@
 import type {
   ExploredPath,
   ExplorerProfileInput,
+  FlashcardDeck,
   GroundingSource,
   HelpRequest,
   MarketInsightSection,
@@ -48,6 +49,7 @@ interface ApiRetryRuntimeConfig {
   standardBaseDelayMs: number;
   standardMaxDelayMs: number;
   jitterRatio: number;
+  useFirebaseAiLogic: boolean;
   sleepFn?: (ms: number) => Promise<void>;
   randomFn?: () => number;
 }
@@ -60,11 +62,24 @@ const DEFAULT_RETRY_RUNTIME: ApiRetryRuntimeConfig = {
   standardBaseDelayMs: 700,
   standardMaxDelayMs: 6000,
   jitterRatio: 0.2,
+  // Browser sessions run AI through Firebase AI Logic (firebase/ai) first;
+  // Node test harnesses default to mockable fetch unless explicitly enabled.
+  useFirebaseAiLogic: typeof window !== 'undefined',
 };
 
 let retryRuntime: ApiRetryRuntimeConfig = { ...DEFAULT_RETRY_RUNTIME };
 
-// Client-side paced queue for Gemini AI routes so rapid clicks never trigger burst 429s
+// Lazy dynamic import of Firebase AI Logic keeps Node unit tests clean without loading browser Firebase app init
+type FirebaseAiLogicModule = typeof import('./firebaseAiLogic');
+let firebaseAiModulePromise: Promise<FirebaseAiLogicModule> | null = null;
+function loadFirebaseAiLogic(): Promise<FirebaseAiLogicModule> {
+  if (!firebaseAiModulePromise) {
+    firebaseAiModulePromise = import('./firebaseAiLogic');
+  }
+  return firebaseAiModulePromise;
+}
+
+// Client-side paced queue for Gemini / Firebase AI Logic calls so rapid clicks never trigger burst 429s
 let clientAiQueue = createRequestQueue({
   concurrency: 1,
   minIntervalMs: 900,
@@ -131,6 +146,33 @@ export class ApiError extends Error {
   }
 }
 
+function toApiErrorFromFirebaseAi(err: unknown): ApiError & { isFirebaseNotEnabled?: boolean } {
+  if (err instanceof ApiError) return err;
+  if (err && typeof err === 'object' && 'status' in err && 'message' in err) {
+    const info = err as {
+      status?: number;
+      code?: string;
+      message?: string;
+      guidance?: string;
+      retryAfterSeconds?: number;
+      isDailyQuota?: boolean;
+      isFirebaseNotEnabled?: boolean;
+    };
+    const apiErr = new ApiError(
+      String(info.message || 'Firebase AI Logic request failed.'),
+      Number(info.status) || 502,
+      info.code,
+      info.guidance,
+      info.retryAfterSeconds,
+      Boolean(info.isDailyQuota)
+    ) as ApiError & { isFirebaseNotEnabled?: boolean };
+    apiErr.isFirebaseNotEnabled = Boolean(info.isFirebaseNotEnabled);
+    return apiErr;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? 'Firebase AI Logic request failed.');
+  return new ApiError(msg, 502, 'upstream', 'Please try again in a moment.');
+}
+
 async function rawApiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 45_000): Promise<T> {
   const fullUrl = API_BASE && url.startsWith('/') ? `${API_BASE}${url}` : url;
   const controller = new AbortController();
@@ -184,12 +226,16 @@ async function rawApiFetch<T>(url: string, options: RequestInit = {}, timeoutMs 
   }
 }
 
-async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 45_000): Promise<T> {
-  const isAiRoute = url.startsWith('/api/ai/');
+async function runQueuedWithBackoff<T>(
+  endpointLabel: string,
+  isAiRoute: boolean,
+  operation: () => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
   const scope: ApiRateLimitScope = isAiRoute ? 'ai' : 'api';
 
   // Fail fast if this scope's rate limit has already been permanently reached for the session
-  if (sessionRateLimitTracker.isExhaustedFor(url)) {
+  if (sessionRateLimitTracker.isExhaustedFor(endpointLabel)) {
     const state = sessionRateLimitTracker.getState();
     throw new ApiError(
       state.message || 'Rate limit has been permanently reached for this session.',
@@ -210,7 +256,7 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
   let attemptsMade = 0;
 
   const executeWithBackoff = () => {
-    if (sessionRateLimitTracker.isExhaustedFor(url)) {
+    if (sessionRateLimitTracker.isExhaustedFor(endpointLabel)) {
       const state = sessionRateLimitTracker.getState();
       return Promise.reject(
         new ApiError(
@@ -229,7 +275,7 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
     return runWithExponentialBackoff(
       () => {
         attemptsMade++;
-        return rawApiFetch<T>(url, options, timeoutMs);
+        return operation();
       },
       {
         maxRetries,
@@ -239,7 +285,7 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
         sleepFn: retryRuntime.sleepFn,
         randomFn: retryRuntime.randomFn,
         shouldRetry: (err, attempt) => {
-          if (options.signal?.aborted) return { retry: false };
+          if (signal?.aborted) return { retry: false };
           if (!(err instanceof ApiError)) return { retry: false };
           const decision = classifyApiRetryDecision(err, attempt, maxRetries);
           return { retry: decision.retry, retryAfterSeconds: decision.retryAfterSeconds };
@@ -247,7 +293,7 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
         onRetry: (err, attempt, delayMs) => {
           if (err instanceof ApiError && err.status === 429) {
             sessionRateLimitTracker.markRetrying({
-              endpoint: url,
+              endpoint: endpointLabel,
               scope,
               attempt: attempt + 1,
               maxRetries,
@@ -278,7 +324,7 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
         'Your offline-ready Study Plan, Skill-Gap Roadmap, and local practice tools continue to work without AI quota. You can retry later or start a new session once quota resets.';
 
       const exhausted = sessionRateLimitTracker.markExhausted({
-        endpoint: url,
+        endpoint: endpointLabel,
         scope,
         message: permanentMessage,
         guidance: permanentGuidance,
@@ -300,6 +346,56 @@ async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 4
     sessionRateLimitTracker.markRecovered();
     throw err;
   }
+}
+
+async function apiFetch<T>(url: string, options: RequestInit = {}, timeoutMs = 45_000): Promise<T> {
+  const isAiRoute = url.startsWith('/api/ai/');
+  return runQueuedWithBackoff(url, isAiRoute, () => rawApiFetch<T>(url, options, timeoutMs), options.signal ?? undefined);
+}
+
+/**
+ * Primary Firebase AI Logic (firebase/ai) runner for all AI endpoints.
+ * Runs Firebase AI Logic first in browser sessions with full queue + exponential backoff;
+ * if Firebase AI Logic has not yet been activated in Firebase Console, transparently attempts
+ * the Express /api/ai/* safety fallback and otherwise surfaces exact Firebase Console steps.
+ */
+async function aiCall<T>(
+  endpointPath: string,
+  firebaseRunner: (mod: FirebaseAiLogicModule) => Promise<T>,
+  serverFallbackPayload?: Record<string, unknown>,
+  serverFallbackMethod: 'GET' | 'POST' = 'POST'
+): Promise<T> {
+  if (!retryRuntime.useFirebaseAiLogic) {
+    return apiFetch<T>(
+      endpointPath,
+      serverFallbackMethod === 'POST'
+        ? { method: 'POST', body: JSON.stringify(serverFallbackPayload ?? {}) }
+        : { method: 'GET' }
+    );
+  }
+
+  return runQueuedWithBackoff(endpointPath, true, async () => {
+    try {
+      const mod = await loadFirebaseAiLogic();
+      return await firebaseRunner(mod);
+    } catch (rawErr) {
+      const fbErr = toApiErrorFromFirebaseAi(rawErr);
+      if (fbErr.isFirebaseNotEnabled) {
+        // Attempt backend safety fallback only when Firebase AI Logic is not yet enabled on the Firebase project
+        try {
+          return await rawApiFetch<T>(
+            endpointPath,
+            serverFallbackMethod === 'POST'
+              ? { method: 'POST', body: JSON.stringify(serverFallbackPayload ?? {}) }
+              : { method: 'GET' }
+          );
+        } catch {
+          throw fbErr;
+        }
+      }
+      throw fbErr;
+    }
+  });
 }
 
 async function cachedAiFetch<T>(
@@ -368,9 +464,14 @@ export const api = {
   getPathAuditsForStudent: (uid: string) =>
     apiFetch<{ audits: PathAuditEntry[] }>(`/api/path-audits/${encodeURIComponent(uid)}`),
 
-  // AI endpoints
+  // AI endpoints (powered by Firebase AI Logic `firebase/ai`)
   checkAiHealth: () =>
-    apiFetch<{ ok: boolean; models: string[]; results: Array<{ model: string; status: string; detail: string }> }>('/api/ai/health'),
+    aiCall<{ ok: boolean; models: string[]; results: Array<{ model: string; status: string; detail: string }> }>(
+      '/api/ai/health',
+      (m) => m.firebaseAiLogic.checkAiHealth(),
+      undefined,
+      'GET'
+    ),
 
   coachReply: (payload: {
     uid: string;
@@ -379,7 +480,82 @@ export const api = {
     context: string;
     useSearch: boolean;
     replyLanguage: string;
-  }) => apiFetch<{ text: string; model: string; sources: GroundingSource[] }>('/api/ai/coach', { method: 'POST', body: JSON.stringify(payload) }),
+  }) =>
+    aiCall<{ text: string; model: string; sources: GroundingSource[] }>(
+      '/api/ai/coach',
+      (m) => m.firebaseAiLogic.coachReply(payload),
+      payload
+    ),
+
+  /**
+   * Real-time token streaming via Firebase AI Logic `generateContentStream()`.
+   */
+  coachReplyStream: (
+    payload: {
+      uid: string;
+      message: string;
+      history: Array<{ role: string; content: string }>;
+      context: string;
+      useSearch: boolean;
+      replyLanguage: string;
+    },
+    onChunk: (accumulatedText: string, delta: string) => void,
+    signal?: AbortSignal
+  ) => {
+    if (!retryRuntime.useFirebaseAiLogic) {
+      return apiFetch<{ text: string; model: string; sources: GroundingSource[] }>('/api/ai/coach', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal,
+      }).then((res) => {
+        if (res.text) onChunk(res.text, res.text);
+        return res;
+      });
+    }
+
+    return runQueuedWithBackoff(
+      '/api/ai/coach',
+      true,
+      async () => {
+        try {
+          const mod = await loadFirebaseAiLogic();
+          return await mod.firebaseAiLogic.coachReplyStream(payload, onChunk, signal);
+        } catch (rawErr) {
+          const fbErr = toApiErrorFromFirebaseAi(rawErr);
+          if (fbErr.isFirebaseNotEnabled && !signal?.aborted) {
+            try {
+              const fallback = await rawApiFetch<{ text: string; model: string; sources: GroundingSource[] }>(
+                '/api/ai/coach',
+                { method: 'POST', body: JSON.stringify(payload), signal }
+              );
+              if (fallback.text) onChunk(fallback.text, fallback.text);
+              return fallback;
+            } catch {
+              throw fbErr;
+            }
+          }
+          throw fbErr;
+        }
+      },
+      signal
+    );
+  },
+
+  /**
+   * Multimodal Notes & Flashcard Studio via Firebase AI Logic structured JSON output.
+   */
+  analyzeStudyNotes: (payload: {
+    uid: string;
+    role: string;
+    subject: string;
+    notesText?: string;
+    file?: { base64: string; mimeType: string };
+  }) =>
+    aiCall<{ deck: FlashcardDeck; model: string }>(
+      '/api/ai/analyze-notes',
+      (m) => m.firebaseAiLogic.analyzeStudyNotes(payload),
+      payload
+    ),
 
   explorePaths: (payload: { uid: string; studentName: string; profile: ExplorerProfileInput }) =>
     cachedAiFetch(
@@ -392,10 +568,11 @@ export const api = {
         payload.profile.budget,
       ],
       () =>
-        apiFetch<{ paths: ExploredPath[]; model: string; date: string }>('/api/ai/explore-paths', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
+        aiCall<{ paths: ExploredPath[]; model: string; date: string }>(
+          '/api/ai/explore-paths',
+          (m) => m.firebaseAiLogic.explorePaths(payload),
+          payload
+        ),
       { ttlMs: 12 * 60 * 60 * 1000 }
     ),
 
@@ -404,10 +581,11 @@ export const api = {
       'verify_path',
       [payload.title, payload.location],
       () =>
-        apiFetch<{ text: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/verify-path', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
+        aiCall<{ text: string; sources: GroundingSource[]; date: string; model: string }>(
+          '/api/ai/verify-path',
+          (m) => m.firebaseAiLogic.verifyPath(payload),
+          payload
+        ),
       { ttlMs: 24 * 60 * 60 * 1000 }
     ),
 
@@ -426,10 +604,11 @@ export const api = {
       'compare_goals',
       [payload.goals.map((g) => g.title).sort().join('|'), payload.profileSummary.slice(0, 120)],
       () =>
-        apiFetch<{ summary: string; sources: GroundingSource[]; date: string; model: string }>('/api/ai/compare-goals', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
+        aiCall<{ summary: string; sources: GroundingSource[]; date: string; model: string }>(
+          '/api/ai/compare-goals',
+          (m) => m.firebaseAiLogic.compareGoals(payload),
+          payload
+        ),
       { ttlMs: 12 * 60 * 60 * 1000 }
     ),
 
@@ -444,35 +623,34 @@ export const api = {
       'market_insights',
       [payload.goal, payload.location, payload.qualification],
       () =>
-        apiFetch<{
+        aiCall<{
           rawText: string;
           sections: MarketInsightSection[];
           sources: GroundingSource[];
           date: string;
           model: string;
           cached?: boolean;
-        }>('/api/ai/market-insights', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
+        }>('/api/ai/market-insights', (m) => m.firebaseAiLogic.fetchMarketInsights(payload), payload),
       { forceFresh: payload.forceFresh, ttlMs: 24 * 60 * 60 * 1000 }
     ),
 
   transcribeAudio: (payload: { uid?: string; audioBase64: string; mimeType: string; language?: string }) =>
-    apiFetch<{ transcript: string; model: string }>('/api/ai/transcribe', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    aiCall<{ transcript: string; model: string }>(
+      '/api/ai/transcribe',
+      (m) => m.firebaseAiLogic.transcribeAudio(payload),
+      payload
+    ),
 
   buildRoadmap: (payload: { uid: string; role: string; skills: string }) =>
     cachedAiFetch(
       'roadmap',
       [payload.role, payload.skills.slice(0, 120)],
       () =>
-        apiFetch<{ roadmap: RoadmapData; model: string }>('/api/ai/roadmap', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
+        aiCall<{ roadmap: RoadmapData; model: string }>(
+          '/api/ai/roadmap',
+          (m) => m.firebaseAiLogic.buildRoadmap(payload),
+          payload
+        ),
       { ttlMs: 24 * 60 * 60 * 1000 }
     ),
 
@@ -481,18 +659,20 @@ export const api = {
       'assess_skills',
       [payload.role, payload.skills.slice(0, 140)],
       () =>
-        apiFetch<{ assessment: SkillAssessment; model: string; date: string }>('/api/ai/assess-skills', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
+        aiCall<{ assessment: SkillAssessment; model: string; date: string }>(
+          '/api/ai/assess-skills',
+          (m) => m.firebaseAiLogic.assessSkills(payload),
+          payload
+        ),
       { ttlMs: 24 * 60 * 60 * 1000 }
     ),
 
   generateSkillsCheck: (payload: { uid: string; role: string; skills: string; areas: string[]; forceFresh?: boolean }) =>
-    apiFetch<{ questions: SkillCheckQuestion[]; dropped: number; model: string; cached?: boolean }>('/api/ai/skills-check-generate', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    aiCall<{ questions: SkillCheckQuestion[]; dropped: number; model: string; cached?: boolean }>(
+      '/api/ai/skills-check-generate',
+      (m) => m.firebaseAiLogic.generateSkillsCheck(payload),
+      payload
+    ),
 
   analyzeSkillsCheck: (payload: {
     uid: string;
@@ -501,13 +681,19 @@ export const api = {
     claimedReadiness: number | null;
     overall: number;
     rows: Array<{ area: string; verified_percent: number; claim_status: string }>;
-  }) => apiFetch<{ analysis: string; model: string }>('/api/ai/skills-check-analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  }) =>
+    aiCall<{ analysis: string; model: string }>(
+      '/api/ai/skills-check-analyze',
+      (m) => m.firebaseAiLogic.analyzeSkillsCheck(payload),
+      payload
+    ),
 
   generateQuiz: (payload: { uid: string; role: string; topic: string; difficulty: string; forceFresh?: boolean }) =>
-    apiFetch<{ questions: QuizQuestion[]; dropped: number; model: string; cached?: boolean }>('/api/ai/quiz', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    aiCall<{ questions: QuizQuestion[]; dropped: number; model: string; cached?: boolean }>(
+      '/api/ai/quiz',
+      (m) => m.firebaseAiLogic.generateQuiz(payload),
+      payload
+    ),
 
   generateMockPaper: (payload: {
     uid: string;
@@ -517,10 +703,12 @@ export const api = {
     scopeText: string;
     weakTopics: string[];
     forceFresh?: boolean;
-  }) => apiFetch<{ questions: MockQuestion[]; dropped: number; model: string; cached?: boolean }>('/api/ai/mock-paper', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  }),
+  }) =>
+    aiCall<{ questions: MockQuestion[]; dropped: number; model: string; cached?: boolean }>(
+      '/api/ai/mock-paper',
+      (m) => m.firebaseAiLogic.generateMockPaper(payload),
+      payload
+    ),
 
   gradeMock: (payload: {
     uid: string;
@@ -529,13 +717,18 @@ export const api = {
     summary: string;
     pct: number;
   }) =>
-    apiFetch<{ grades: Array<{ id: number; awarded: number; feedback: string }>; analysis: string }>('/api/ai/grade-mock', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    aiCall<{ grades: Array<{ id: number; awarded: number; feedback: string }>; analysis: string }>(
+      '/api/ai/grade-mock',
+      (m) => m.firebaseAiLogic.gradeMock(payload),
+      payload
+    ),
 
   interviewStart: (payload: { uid: string; role: string }) =>
-    apiFetch<{ question: string; model: string }>('/api/ai/interview-start', { method: 'POST', body: JSON.stringify(payload) }),
+    aiCall<{ question: string; model: string }>(
+      '/api/ai/interview-start',
+      (m) => m.firebaseAiLogic.interviewStart(payload),
+      payload
+    ),
 
   interviewTurn: (payload: {
     uid: string;
@@ -546,7 +739,7 @@ export const api = {
     answer: string;
     needLesson: boolean;
   }) =>
-    apiFetch<{
+    aiCall<{
       evaluation: {
         score: number;
         verdict: string;
@@ -558,10 +751,14 @@ export const api = {
         weak_topic: string;
       };
       lesson: { lesson: string; example: string; retry_question: string } | null;
-    }>('/api/ai/interview-turn', { method: 'POST', body: JSON.stringify(payload) }),
+    }>('/api/ai/interview-turn', (m) => m.firebaseAiLogic.interviewTurn(payload), payload),
 
   interviewReport: (payload: { uid: string; role: string; log: unknown[]; stopped: boolean }) =>
-    apiFetch<{ report: string }>('/api/ai/interview-report', { method: 'POST', body: JSON.stringify(payload) }),
+    aiCall<{ report: string }>(
+      '/api/ai/interview-report',
+      (m) => m.firebaseAiLogic.interviewReport(payload),
+      payload
+    ),
 
   solveDoubt: (payload: {
     uid: string;
@@ -569,14 +766,19 @@ export const api = {
     question: string;
     helpLevel: string;
     file?: { base64: string; mimeType: string };
-  }) => apiFetch<{ answer: string; model: string }>('/api/ai/doubt', { method: 'POST', body: JSON.stringify(payload) }),
+  }) =>
+    aiCall<{ answer: string; model: string }>(
+      '/api/ai/doubt',
+      (m) => m.firebaseAiLogic.solveDoubt(payload),
+      payload
+    ),
 
   buildSkillProject: (payload: { uid: string; role: string; skill: string }) =>
     cachedAiFetch(
       'skill_project',
       [payload.role, payload.skill],
       () =>
-        apiFetch<{
+        aiCall<{
           project: {
             title: string;
             why: string;
@@ -587,7 +789,7 @@ export const api = {
           };
           research: string;
           sources: GroundingSource[];
-        }>('/api/ai/skill-project', { method: 'POST', body: JSON.stringify(payload) }),
+        }>('/api/ai/skill-project', (m) => m.firebaseAiLogic.buildSkillProject(payload), payload),
       { ttlMs: 24 * 60 * 60 * 1000 }
     ),
 
@@ -597,7 +799,12 @@ export const api = {
     steps: string[];
     submission: string;
     file?: { base64: string; mimeType: string };
-  }) => apiFetch<{ questions: string[] }>('/api/ai/skill-viva', { method: 'POST', body: JSON.stringify(payload) }),
+  }) =>
+    aiCall<{ questions: string[] }>(
+      '/api/ai/skill-viva',
+      (m) => m.firebaseAiLogic.generateSkillViva(payload),
+      payload
+    ),
 
   reviewSkillWork: (payload: {
     uid: string;
@@ -607,18 +814,23 @@ export const api = {
     submission: string;
     vivaPairs: Array<[string, string]>;
     file?: { base64: string; mimeType: string };
-  }) => apiFetch<{ review: { passed: boolean; feedback: string } }>('/api/ai/skill-review', { method: 'POST', body: JSON.stringify(payload) }),
+  }) =>
+    aiCall<{ review: { passed: boolean; feedback: string } }>(
+      '/api/ai/skill-review',
+      (m) => m.firebaseAiLogic.reviewSkillWork(payload),
+      payload
+    ),
 
   fetchOfficialSyllabus: (payload: { uid: string; role: string }) =>
     cachedAiFetch(
       'official_syllabus',
       [payload.role],
       () =>
-        apiFetch<{
+        aiCall<{
           parsed: { exam?: string; subjects?: Array<{ subject: string; units: Array<{ unit: string; topics: string[] }> }> };
           sources: GroundingSource[];
           rawText: string;
-        }>('/api/ai/syllabus-official', { method: 'POST', body: JSON.stringify(payload) }),
+        }>('/api/ai/syllabus-official', (m) => m.firebaseAiLogic.fetchOfficialSyllabus(payload), payload),
       { ttlMs: 24 * 60 * 60 * 1000 }
     ),
 
@@ -628,11 +840,11 @@ export const api = {
     textContent?: string;
     file?: { base64: string; mimeType: string };
   }) =>
-    apiFetch<{
+    aiCall<{
       parsed: { exam?: string; subjects?: Array<{ subject: string; units: Array<{ unit: string; topics: string[] }> }> };
       verdict: { verdict: 'match' | 'partial' | 'mismatch' | 'unknown'; reason: string; books?: string };
       sources: GroundingSource[];
-    }>('/api/ai/syllabus-upload', { method: 'POST', body: JSON.stringify(payload) }),
+    }>('/api/ai/syllabus-upload', (m) => m.firebaseAiLogic.uploadSyllabus(payload), payload),
 
   libraryAction: (payload: {
     uid: string;
@@ -641,10 +853,11 @@ export const api = {
     text?: string;
     file?: { base64: string; mimeType: string };
   }) =>
-    apiFetch<{ text?: string; output?: string; questions?: QuizQuestion[]; dropped?: number }>('/api/ai/library-action', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    aiCall<{ text?: string; output?: string; questions?: QuizQuestion[]; dropped?: number }>(
+      '/api/ai/library-action',
+      (m) => m.firebaseAiLogic.libraryAction(payload),
+      payload
+    ),
 
   // Mentor auth & dashboard (Bearer token held in React memory only)
   mentorStatus: () => apiFetch<{ configuredViaEnv: boolean; claimed: boolean }>('/api/mentor/status'),

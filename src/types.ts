@@ -8,6 +8,7 @@ export type AppMode =
   | 'interview'
   | 'doubt'
   | 'skills'
+  | 'notes'
   | 'plan'
   | 'library'
   | 'progress'
@@ -231,6 +232,35 @@ export interface DailyMicroGoal {
   skipped?: boolean;
 }
 
+export interface FlashcardItem {
+  id: string;
+  front: string;
+  back: string;
+  hint?: string;
+  tag?: string;
+  status: 'unseen' | 'review' | 'mastered';
+}
+
+export interface NoteRecallQuestion {
+  question: string;
+  options: string[];
+  answer: 'A' | 'B' | 'C' | 'D';
+  explanation: string;
+}
+
+export interface FlashcardDeck {
+  id: string;
+  title: string;
+  subject: string;
+  summary: string;
+  examTraps: string[];
+  cards: FlashcardItem[];
+  recallQuiz: NoteRecallQuestion[];
+  createdAt: string;
+  sourceType: 'photo_pdf' | 'pasted_notes' | 'starter_deck';
+  model?: string;
+}
+
 export interface StudentData {
   uid: string;
   displayName: string;
@@ -272,6 +302,7 @@ export interface StudentData {
     date: string;
   } | null;
   market_insights?: MarketInsightsReport | null;
+  flashcard_decks?: FlashcardDeck[];
   library: LibraryDocument[];
   messages: ChatMessage[];
 }

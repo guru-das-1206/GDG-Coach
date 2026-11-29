@@ -1732,6 +1732,98 @@ app.post('/api/ai/market-insights', async (req, res) => {
   }
 });
 
+app.post('/api/ai/analyze-notes', async (req, res) => {
+  try {
+    const role = String(req.body?.role || 'General Student').slice(0, 160);
+    const subject = String(req.body?.subject || 'Study Notes').slice(0, 120);
+    const notesText = typeof req.body?.notesText === 'string' ? req.body.notesText.slice(0, 4500) : '';
+    const file =
+      req.body?.file && typeof req.body.file.base64 === 'string' && req.body.file.base64.length > 0
+        ? {
+            base64: req.body.file.base64,
+            mimeType: String(req.body.file.mimeType || 'image/jpeg').slice(0, 80),
+          }
+        : undefined;
+
+    if (!notesText.trim() && !file) {
+      res.status(400).json({ error: 'Paste study notes or upload a photo/PDF first.' });
+      return;
+    }
+
+    const prompt =
+      `Target goal: <student_data>${role}</student_data>\n` +
+      `Subject/chapter: <student_data>${subject}</student_data>\n` +
+      (notesText ? `Study notes:\n<student_data>${notesText}</student_data>\n` : '') +
+      (file ? 'Analyze the attached image or PDF study notes carefully.\n' : '') +
+      'Return strict JSON with keys: title (string), subject (string), summary (2-3 concise sentences), examTraps (3-4 strings), cards (6-8 objects with front, back, hint, tag), recallQuiz (3 objects with question, options [4 strings "A) ...", "B) ...", "C) ...", "D) ..."], answer "A"|"B"|"C"|"D", explanation).';
+
+    const out = await callGemini({
+      prompt,
+      jsonMode: true,
+      media: file,
+    });
+
+    const cleaned = out.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(cleaned) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+
+    const rawCards = Array.isArray(parsed.cards) ? parsed.cards : [];
+    const cards = rawCards
+      .map((item, idx) => {
+        if (!item || typeof item !== 'object') return null;
+        const c = item as Record<string, unknown>;
+        const front = String(c.front || '').trim().slice(0, 260);
+        const back = String(c.back || '').trim().slice(0, 520);
+        if (!front || !back) return null;
+        return {
+          id: `fc_${Date.now().toString(36)}_${idx}`,
+          front,
+          back,
+          hint: typeof c.hint === 'string' && c.hint.trim() ? c.hint.trim().slice(0, 140) : undefined,
+          tag: typeof c.tag === 'string' && c.tag.trim() ? c.tag.trim().slice(0, 48) : undefined,
+          status: 'unseen' as const,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .slice(0, 12);
+
+    const quizSanitized = sanitizeMcqItems(Array.isArray(parsed.recallQuiz) ? parsed.recallQuiz : []);
+    const recallQuiz = quizSanitized.verified
+      .filter((q) => Array.isArray(q.options) && q.options.length === 4 && typeof q.answer === 'string')
+      .map((q) => ({
+        question: String(q.question),
+        options: q.options as string[],
+        answer: (['A', 'B', 'C', 'D'].includes(String(q.answer)) ? String(q.answer) : 'A') as 'A' | 'B' | 'C' | 'D',
+        explanation: String(q.explanation || ''),
+      }))
+      .slice(0, 5);
+
+    res.json({
+      deck: {
+        id: `deck_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        title: String(parsed.title || `${subject} Active Recall Deck`).slice(0, 120),
+        subject: String(parsed.subject || subject).slice(0, 80),
+        summary: String(parsed.summary || 'Key concepts extracted into flashcards and active-recall practice.').slice(0, 600),
+        examTraps: Array.isArray(parsed.examTraps)
+          ? parsed.examTraps.map((x) => String(x || '').trim().slice(0, 180)).filter(Boolean).slice(0, 5)
+          : [],
+        cards,
+        recallQuiz,
+        createdAt: new Date().toISOString().slice(0, 10),
+        sourceType: file ? 'photo_pdf' : 'pasted_notes',
+        model: out.model,
+      },
+      model: out.model,
+    });
+  } catch (err) {
+    sendAiError(res, err);
+  }
+});
+
 const audioModelCooldownUntil = new Map<string, number>();
 
 app.post('/api/ai/transcribe', async (req, res) => {

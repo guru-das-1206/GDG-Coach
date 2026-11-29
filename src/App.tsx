@@ -27,6 +27,7 @@ import { DoubtSolverView, SkillBuilderView, VoiceInterviewView } from './compone
 import { LibraryView, ProgressView, StudyPlanView } from './components/PlanLibraryProgressViews';
 import { MentorDashboardView } from './components/MentorDashboardView';
 import { PeerRoomsView } from './components/PeerRoomsView';
+import { NotesFlashcardStudioView } from './components/NotesFlashcardStudioView';
 import { DailyMicroGoalBar, MicroGoalModal } from './components/MicroGoalModal';
 import { ApiRateLimitBanner } from './components/ApiRateLimitBanner';
 import { SuccessConfetti } from './components/SuccessConfetti';
@@ -44,6 +45,7 @@ import {
   FileText,
   Flame,
   HelpCircle,
+  Layers,
   Loader2,
   LogIn,
   LogOut,
@@ -84,6 +86,7 @@ const NAV_GROUPS: Array<{
       { id: 'quiz', label: 'Rapid Quiz', icon: Zap },
       { id: 'interview', label: 'Voice Interview', icon: Mic },
       { id: 'doubt', label: 'Doubt Solver', icon: HelpCircle },
+      { id: 'notes', label: 'Notes & Flashcards', icon: Layers },
       { id: 'skills', label: 'Skill Builder', icon: Wrench },
     ],
   },
@@ -108,6 +111,7 @@ const MODE_LABELS: Record<AppMode, string> = {
   quiz: 'Rapid Quiz',
   interview: 'Voice Interview',
   doubt: 'Doubt Solver',
+  notes: 'Notes & Flashcards',
   skills: 'Skill Builder',
   plan: 'Study Plan',
   library: 'My Library',
@@ -1219,6 +1223,15 @@ export default function App() {
 
           {mode === 'doubt' && (
             <DoubtSolverView
+              student={student}
+              onUpdateStudent={updateStudent}
+              onNavigate={navigateTo}
+              onNotify={notify}
+            />
+          )}
+
+          {mode === 'notes' && (
+            <NotesFlashcardStudioView
               student={student}
               onUpdateStudent={updateStudent}
               onNavigate={navigateTo}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AppMode, StudentData } from '../types';
 import { api, ApiError } from '../services/api';
 import { MODE_GUIDE } from '../data/seedData';
@@ -6,7 +6,7 @@ import { COACH_SUBJECT_STARTERS } from '../data/zeroQuotaHub';
 import { buildFallbackRoadmapData } from '../utils/skillGapRoadmap';
 import { getNextMission, getWeakTopics, recentAverage, sanitizeExternalUrl } from '../utils/readiness';
 import { FormattedText, ReadAloudButton, speakBrowserText, VoiceMicButton } from './VoiceControls';
-import { ArrowRight, ExternalLink, Globe, GraduationCap, Loader2, Send } from 'lucide-react';
+import { ArrowRight, ExternalLink, Globe, GraduationCap, Loader2, Send, Square } from 'lucide-react';
 
 const MADAM_SHAMA_IMG = '/src/assets/images/madam_shama_portrait_1795615325937.jpg';
 
@@ -32,8 +32,21 @@ export function CoachView({
   const [input, setInput] = useState('');
   const [useSearch, setUseSearch] = useState(false);
   const [sending, setSending] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
   const [showModeGuide, setShowModeGuide] = useState(false);
   const [error, setError] = useState<{ message: string; guidance?: string } | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [student.messages.length, streamingText]);
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+    };
+  }, []);
 
   const mission = getNextMission(student);
 
@@ -56,6 +69,10 @@ export function CoachView({
     );
   };
 
+  const handleStopStreaming = () => {
+    streamAbortRef.current?.abort();
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = input.trim();
@@ -63,6 +80,7 @@ export function CoachView({
 
     setInput('');
     setError(null);
+    setStreamingText('');
     const userMsg = { id: `u-${Date.now()}`, role: 'user' as const, content: text };
 
     onUpdateStudent((prev) => ({
@@ -71,6 +89,7 @@ export function CoachView({
     }));
 
     setSending(true);
+    let latestStreamed = '';
     try {
       const today = new Date().toISOString().slice(0, 10);
 
@@ -120,34 +139,60 @@ export function CoachView({
         return;
       }
 
-      // Normal Coach conversation
-      const res = await api.coachReply({
-        uid: student.uid,
-        message: text,
-        history: [...student.messages, userMsg].slice(-8),
-        context: buildContext(student),
-        useSearch,
-        replyLanguage,
-      });
-      const assistantMsg = {
-        id: `a-${Date.now()}`,
-        role: 'assistant' as const,
-        content: res.text,
-        sources: res.sources,
-      };
-      onUpdateStudent((prev) => ({
-        ...prev,
-        messages: [...prev.messages, assistantMsg],
-        activity: prev.activity.includes(today) ? prev.activity : [...prev.activity, today],
-      }));
-      if (readAloud) speakBrowserText(res.text);
+      // Normal Coach conversation: Live token streaming via Firebase AI Logic generateContentStream()
+      const controller = new AbortController();
+      streamAbortRef.current = controller;
+
+      const res = await api.coachReplyStream(
+        {
+          uid: student.uid,
+          message: text,
+          history: [...student.messages, userMsg].slice(-8),
+          context: buildContext(student),
+          useSearch,
+          replyLanguage,
+        },
+        (accumulated) => {
+          latestStreamed = accumulated;
+          setStreamingText(accumulated);
+        },
+        controller.signal
+      );
+
+      const finalContent = (res.text || latestStreamed).trim();
+      if (finalContent) {
+        const assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: 'assistant' as const,
+          content: finalContent,
+          sources: res.sources,
+        };
+        onUpdateStudent((prev) => ({
+          ...prev,
+          messages: [...prev.messages, assistantMsg],
+          activity: prev.activity.includes(today) ? prev.activity : [...prev.activity, today],
+        }));
+        if (readAloud) speakBrowserText(finalContent);
+      }
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (latestStreamed.trim()) {
+        const partialMsg = {
+          id: `a-${Date.now()}`,
+          role: 'assistant' as const,
+          content: latestStreamed.trim(),
+        };
+        onUpdateStudent((prev) => ({
+          ...prev,
+          messages: [...prev.messages, partialMsg],
+        }));
+      } else if (err instanceof ApiError) {
         setError({ message: err.message, guidance: err.guidance });
       } else {
         setError({ message: 'Could not reach Madam Shama right now. Please try again.' });
       }
     } finally {
+      streamAbortRef.current = null;
+      setStreamingText('');
       setSending(false);
     }
   };
@@ -375,12 +420,30 @@ export function CoachView({
               </div>
             </div>
           ))}
-          {sending && (
+          {sending && streamingText && (
+            <div className="flex justify-start gap-3">
+              <img
+                src={MADAM_SHAMA_IMG}
+                alt="Madam Shama"
+                referrerPolicy="no-referrer"
+                className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover"
+              />
+              <div className="max-w-2xl rounded-xl border border-teal-200 bg-teal-50/40 px-4 py-3 text-slate-800">
+                <FormattedText text={streamingText} />
+                <div className="mt-2 flex items-center gap-1.5 text-[11px] text-teal-800">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  Streaming live via Firebase AI Logic...
+                </div>
+              </div>
+            </div>
+          )}
+          {sending && !streamingText && (
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin text-teal-700" aria-hidden="true" />
               Madam Shama is thinking...
             </div>
           )}
+          <div ref={threadEndRef} />
         </div>
 
         {error && (
@@ -425,14 +488,25 @@ export function CoachView({
               }
               className="flex-1 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={sending || !input.trim()}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              Send
-            </button>
+            {sending ? (
+              <button
+                type="button"
+                onClick={handleStopStreaming}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                Send
+              </button>
+            )}
           </div>
         </form>
       </section>

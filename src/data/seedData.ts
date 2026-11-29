@@ -91,6 +91,15 @@ export const MODE_GUIDE: ModeGuideItem[] = [
       'Creates verifiable portfolio proof that hiring managers and scholarship panels actually trust.',
   },
   {
+    mode: 'notes',
+    name: 'Notes & Flashcards',
+    stage: 'Practise',
+    whatItDoes:
+      'Turns photos of handwritten notes, PDFs, or pasted chapters into structured flip flashcards, exam-trap alerts, and 3-question recall checks via Firebase AI Logic.',
+    howItHelpsStudents:
+      'Replaces passive re-reading with active recall decks that sync across devices and track mastered vs. needs-review cards.',
+  },
+  {
     mode: 'library',
     name: 'My Library',
     stage: 'Practise',

@@ -402,6 +402,7 @@ export function sanitizeProfileForFirestore(uid: string, student: StudentData): 
     explorer_profile: isPlainObj(student.explorer_profile) ? student.explorer_profile : {},
     explorer: isPlainObj(student.explorer) ? student.explorer : null,
     market_insights: isPlainObj(student.market_insights) ? student.market_insights : null,
+    flashcard_decks: cleanMapList(student.flashcard_decks, 20),
     past_goals: cleanMapList(student.past_goals, 25),
     syllabi: cleanMapList(student.syllabi, 20),
     library: cleanMapList(student.library, 25),

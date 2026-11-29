@@ -4,6 +4,8 @@ import type {
   FlashcardDeck,
   GroundingSource,
   HelpRequest,
+  HybridInferencePreference,
+  InferenceOrigin,
   MarketInsightSection,
   MockQuestion,
   PathAuditEntry,
@@ -480,15 +482,17 @@ export const api = {
     context: string;
     useSearch: boolean;
     replyLanguage: string;
+    inferenceMode?: HybridInferencePreference;
   }) =>
-    aiCall<{ text: string; model: string; sources: GroundingSource[] }>(
+    aiCall<{ text: string; model: string; sources: GroundingSource[]; inferenceSource?: InferenceOrigin }>(
       '/api/ai/coach',
       (m) => m.firebaseAiLogic.coachReply(payload),
       payload
     ),
 
   /**
-   * Real-time token streaming via Firebase AI Logic `generateContentStream()`.
+   * Real-time hybrid token streaming via Firebase AI Logic Hybrid Inference SDK (`generateContentStream()`).
+   * Runs on-device with Chrome Gemini Nano when available and falls back to cloud seamlessly.
    */
   coachReplyStream: (
     payload: {
@@ -498,18 +502,22 @@ export const api = {
       context: string;
       useSearch: boolean;
       replyLanguage: string;
+      inferenceMode?: HybridInferencePreference;
     },
     onChunk: (accumulatedText: string, delta: string) => void,
     signal?: AbortSignal
   ) => {
     if (!retryRuntime.useFirebaseAiLogic) {
-      return apiFetch<{ text: string; model: string; sources: GroundingSource[] }>('/api/ai/coach', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-        signal,
-      }).then((res) => {
+      return apiFetch<{ text: string; model: string; sources: GroundingSource[]; inferenceSource?: InferenceOrigin }>(
+        '/api/ai/coach',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+          signal,
+        }
+      ).then((res) => {
         if (res.text) onChunk(res.text, res.text);
-        return res;
+        return { ...res, inferenceSource: res.inferenceSource ?? 'in_cloud' };
       });
     }
 
@@ -529,7 +537,7 @@ export const api = {
                 { method: 'POST', body: JSON.stringify(payload), signal }
               );
               if (fallback.text) onChunk(fallback.text, fallback.text);
-              return fallback;
+              return { ...fallback, inferenceSource: 'in_cloud' as InferenceOrigin };
             } catch {
               throw fbErr;
             }
@@ -542,7 +550,8 @@ export const api = {
   },
 
   /**
-   * Multimodal Notes & Flashcard Studio via Firebase AI Logic structured JSON output.
+   * Hybrid Notes & Flashcard Studio: short text notes run on-device first via Chrome Gemini Nano,
+   * while long documents (>3,200 chars) and photo/PDF uploads route automatically to the cloud via Firebase AI Logic.
    */
   analyzeStudyNotes: (payload: {
     uid: string;
@@ -550,8 +559,9 @@ export const api = {
     subject: string;
     notesText?: string;
     file?: { base64: string; mimeType: string };
+    inferenceMode?: HybridInferencePreference;
   }) =>
-    aiCall<{ deck: FlashcardDeck; model: string }>(
+    aiCall<{ deck: FlashcardDeck; model: string; inferenceSource?: InferenceOrigin }>(
       '/api/ai/analyze-notes',
       (m) => m.firebaseAiLogic.analyzeStudyNotes(payload),
       payload

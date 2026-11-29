@@ -20,6 +20,9 @@ export interface GroundingSource {
   url: string;
 }
 
+export type HybridInferencePreference = 'prefer_on_device' | 'only_on_device' | 'only_in_cloud';
+export type InferenceOrigin = 'on_device' | 'in_cloud';
+
 export interface RoadmapGap {
   skill: string;
   why: string;
@@ -189,6 +192,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   sources?: GroundingSource[];
+  inferenceSource?: InferenceOrigin;
 }
 
 export interface ReadinessTrendPoint {
@@ -259,6 +263,7 @@ export interface FlashcardDeck {
   createdAt: string;
   sourceType: 'photo_pdf' | 'pasted_notes' | 'starter_deck';
   model?: string;
+  inferenceSource?: InferenceOrigin;
 }
 
 export interface StudentData {

@@ -1,9 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { AppMode, StudentData } from '../types';
+import type { AppMode, HybridInferencePreference, StudentData } from '../types';
 import { api, ApiError } from '../services/api';
 import { MODE_GUIDE } from '../data/seedData';
 import { COACH_SUBJECT_STARTERS } from '../data/zeroQuotaHub';
 import { buildFallbackRoadmapData } from '../utils/skillGapRoadmap';
+import {
+  detectOnDeviceModelStatus,
+  getHybridPreference,
+  setHybridPreference,
+  subscribeHybridPreference,
+  type OnDeviceAvailability,
+} from '../utils/hybridPreference';
 import { getNextMission, getWeakTopics, recentAverage, sanitizeExternalUrl } from '../utils/readiness';
 import { FormattedText, ReadAloudButton, speakBrowserText, VoiceMicButton } from './VoiceControls';
 import { ArrowRight, ExternalLink, Globe, GraduationCap, Loader2, Send, Square } from 'lucide-react';
@@ -33,10 +40,18 @@ export function CoachView({
   const [useSearch, setUseSearch] = useState(false);
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState('');
+  const [hybridMode, setHybridMode] = useState<HybridInferencePreference>(() => getHybridPreference());
+  const [onDeviceStatus, setOnDeviceStatus] = useState<OnDeviceAvailability>('unavailable');
   const [showModeGuide, setShowModeGuide] = useState(false);
   const [error, setError] = useState<{ message: string; guidance?: string } | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeHybridPreference(setHybridMode);
+    void detectOnDeviceModelStatus().then(setOnDeviceStatus);
+    return unsub;
+  }, []);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -151,6 +166,7 @@ export function CoachView({
           context: buildContext(student),
           useSearch,
           replyLanguage,
+          inferenceMode: hybridMode,
         },
         (accumulated) => {
           latestStreamed = accumulated;
@@ -166,6 +182,7 @@ export function CoachView({
           role: 'assistant' as const,
           content: finalContent,
           sources: res.sources,
+          inferenceSource: res.inferenceSource,
         };
         onUpdateStudent((prev) => ({
           ...prev,
@@ -412,7 +429,14 @@ export function CoachView({
                         </ul>
                       </div>
                     )}
-                    <div className="mt-2 flex justify-end">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500">
+                        {m.inferenceSource === 'on_device'
+                          ? 'On-device · Gemini Nano'
+                          : m.inferenceSource === 'in_cloud'
+                            ? 'Cloud · Firebase AI Logic'
+                            : ''}
+                      </span>
                       <ReadAloudButton text={m.content} />
                     </div>
                   </>
@@ -454,7 +478,46 @@ export function CoachView({
         )}
 
         <form onSubmit={handleSend} className="border-t border-slate-200 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs"
+                role="group"
+                aria-label="Hybrid AI inference mode"
+              >
+                {(
+                  [
+                    { id: 'prefer_on_device', label: 'Hybrid' },
+                    { id: 'only_on_device', label: 'On-device' },
+                    { id: 'only_in_cloud', label: 'Cloud' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHybridPreference(opt.id)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      hybridMode === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-slate-500">
+                {onDeviceStatus === 'available'
+                  ? 'Chrome Gemini Nano ready'
+                  : onDeviceStatus === 'downloadable' || onDeviceStatus === 'downloading'
+                    ? 'Gemini Nano downloadable · cloud fallback ready'
+                    : 'Cloud fallback ready via Firebase AI Logic'}
+              </span>
+            </div>
+            <VoiceMicButton
+              label="Voice input"
+              onTranscript={(t) => setInput((prev) => `${prev} ${t}`.trim())}
+            />
+          </div>
+          <div className="pb-2.5">
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
               <input
                 type="checkbox"
@@ -463,12 +526,8 @@ export function CoachView({
                 className="accent-teal-700"
               />
               <Globe className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-              Use Google Search for latest exam dates and official info
+              Use Google Search for latest exam dates and official info (routes to cloud)
             </label>
-            <VoiceMicButton
-              label="Voice input"
-              onTranscript={(t) => setInput((prev) => `${prev} ${t}`.trim())}
-            />
           </div>
           <div className="flex gap-2">
             <label htmlFor="coach-chat-input" className="sr-only">

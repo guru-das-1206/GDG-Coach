@@ -1,8 +1,11 @@
 import {
   getGenerativeModel,
+  InferenceMode,
+  InferenceSource,
   Schema,
   type EnhancedGenerateContentResponse,
   type GenerationConfig,
+  type HybridParams,
   type ModelParams,
   type Part,
   type Tool,
@@ -15,6 +18,8 @@ import type {
   FlashcardDeck,
   FlashcardItem,
   GroundingSource,
+  HybridInferencePreference,
+  InferenceOrigin,
   MarketInsightSection,
   MockQuestion,
   NoteRecallQuestion,
@@ -31,6 +36,7 @@ import {
   selectAvailableModels,
   type AiErrorInfo,
 } from '../utils/aiHelpers';
+import { getHybridPreference, ON_DEVICE_TEXT_CHAR_LIMIT } from '../utils/hybridPreference';
 import { cleanTranscriptOutput, normalizeAudioMimeType, parseMarketInsightsMarkdown } from '../utils/marketInsights';
 
 // Primary free-tier Gemini models via Firebase AI Logic (GoogleAIBackend),
@@ -62,7 +68,7 @@ export interface MinimalGenerativeModel {
   }>;
 }
 
-type ModelFactory = (params: ModelParams) => MinimalGenerativeModel;
+type ModelFactory = (params: ModelParams | HybridParams) => MinimalGenerativeModel;
 
 let activeModelFactory: ModelFactory = (params) => getGenerativeModel(ai, params) as unknown as MinimalGenerativeModel;
 
@@ -104,7 +110,21 @@ export function isFirebaseAiUnavailableError(err: unknown): boolean {
   );
 }
 
+export function isOnDeviceUnavailableError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  return /on-device|LanguageModel|Chrome.*AI|ONLY_ON_DEVICE|ai\/no-model/i.test(raw);
+}
+
 export function classifyFirebaseAiError(err: unknown): AiErrorInfo & { isFirebaseNotEnabled?: boolean } {
+  if (isOnDeviceUnavailableError(err)) {
+    return {
+      status: 503,
+      code: 'upstream',
+      message: 'Chrome on-device Gemini Nano is not available on this browser.',
+      guidance:
+        'Switch the inference selector to "Hybrid (On-device first)" or "Cloud" to automatically use Gemini in the cloud via Firebase AI Logic.',
+    };
+  }
   if (isFirebaseAiUnavailableError(err)) {
     return {
       status: 503,
@@ -152,19 +172,52 @@ interface CallFirebaseAiOptions {
   responseSchema?: TypedSchema;
   replyLanguage?: string;
   media?: { base64: string; mimeType: string };
+  inferenceMode?: HybridInferencePreference;
 }
 
 interface FirebaseAiTextResult {
   text: string;
   model: string;
   sources: GroundingSource[];
+  inferenceSource: InferenceOrigin;
 }
 
-function buildModelParams(model: string, opts: CallFirebaseAiOptions): ModelParams {
+/**
+ * Smart #BuildHybridAI routing policy:
+ * - Google Search grounding, multimodal photo/PDF/audio uploads, or long documents (> 3,200 chars)
+ *   automatically route to the cloud (`InferenceMode.ONLY_IN_CLOUD`).
+ * - Short text coaching, notes-to-flashcards, quizzes, and doubt hints run on-device first via
+ *   Chrome Gemini Nano (`InferenceMode.PREFER_ON_DEVICE`) and seamlessly fall back to cloud.
+ * - Respects explicit user preference (`only_on_device` for private offline mode or `only_in_cloud`).
+ */
+export function resolveHybridInferenceMode(
+  opts: Pick<CallFirebaseAiOptions, 'prompt' | 'useSearch' | 'media' | 'inferenceMode'>,
+  userPreference: HybridInferencePreference = getHybridPreference()
+): InferenceMode {
+  const pref = opts.inferenceMode ?? userPreference;
+  const requiresCloud =
+    Boolean(opts.useSearch) ||
+    Boolean(opts.media?.base64) ||
+    (opts.prompt || '').length > ON_DEVICE_TEXT_CHAR_LIMIT;
+
+  if (requiresCloud) {
+    return InferenceMode.ONLY_IN_CLOUD;
+  }
+  if (pref === 'only_on_device') {
+    return InferenceMode.ONLY_ON_DEVICE;
+  }
+  if (pref === 'only_in_cloud') {
+    return InferenceMode.ONLY_IN_CLOUD;
+  }
+  return InferenceMode.PREFER_ON_DEVICE;
+}
+
+export function buildHybridModelParams(model: string, opts: CallFirebaseAiOptions): HybridParams {
   const langNote =
     !opts.jsonMode && opts.replyLanguage && opts.replyLanguage !== 'English'
       ? ` Write your reply in ${opts.replyLanguage}; keep technical terms, exam titles, and code in English where clearer.`
       : '';
+  const systemText = (opts.system || PERSONA) + langNote;
 
   const generationConfig: GenerationConfig = {};
   if (opts.jsonMode && !opts.useSearch) {
@@ -175,13 +228,46 @@ function buildModelParams(model: string, opts: CallFirebaseAiOptions): ModelPara
   }
 
   const tools: Tool[] | undefined = opts.useSearch ? [{ googleSearch: {} }] : undefined;
+  const mode = resolveHybridInferenceMode(opts);
 
-  return {
+  const inCloudParams: ModelParams = {
     model,
-    systemInstruction: (opts.system || PERSONA) + langNote,
+    systemInstruction: systemText,
     ...(Object.keys(generationConfig).length > 0 ? { generationConfig } : {}),
     ...(tools ? { tools } : {}),
   };
+
+  return {
+    mode,
+    ...(mode !== InferenceMode.ONLY_IN_CLOUD
+      ? {
+          onDeviceParams: {
+            createOptions: {
+              initialPrompts: [
+                {
+                  role: 'system',
+                  content: [{ type: 'text', value: systemText }],
+                },
+              ],
+            },
+          },
+        }
+      : {}),
+    inCloudParams,
+  };
+}
+
+function resolveInferenceOrigin(
+  response: EnhancedGenerateContentResponse | undefined,
+  mode: InferenceMode
+): InferenceOrigin {
+  if (response?.inferenceSource === InferenceSource.ON_DEVICE) {
+    return 'on_device';
+  }
+  if (response?.inferenceSource === InferenceSource.IN_CLOUD) {
+    return 'in_cloud';
+  }
+  return mode === InferenceMode.ONLY_ON_DEVICE ? 'on_device' : 'in_cloud';
 }
 
 function buildContentParts(opts: CallFirebaseAiOptions): string | Array<string | Part> {
@@ -209,20 +295,23 @@ export async function callFirebaseAiLogic(opts: CallFirebaseAiOptions): Promise<
   for (let i = 0; i < availableModels.length; i++) {
     const modelName = availableModels[i];
     try {
-      const model = activeModelFactory(buildModelParams(modelName, opts));
+      const hybridParams = buildHybridModelParams(modelName, opts);
+      const model = activeModelFactory(hybridParams);
       const result = await model.generateContent(parts);
       const response = result.response;
       const text = (response.text() || '').trim();
+      const inferenceSource = resolveInferenceOrigin(response, hybridParams.mode);
       modelCooldownUntil.delete(modelName);
       return {
         text,
-        model: modelName,
+        model: inferenceSource === 'on_device' ? 'gemini-nano (on-device)' : modelName,
         sources: extractFirebaseGroundingSources(response),
+        inferenceSource,
       };
     } catch (err) {
       lastErr = err;
       const classified = classifyFirebaseAiError(err);
-      if (classified.isFirebaseNotEnabled) {
+      if (classified.isFirebaseNotEnabled || isOnDeviceUnavailableError(err)) {
         throw classified;
       }
       const decision = getModelFailoverAction(classified);
@@ -238,8 +327,8 @@ export async function callFirebaseAiLogic(opts: CallFirebaseAiOptions): Promise<
 }
 
 /**
- * Streams a live response from Firebase AI Logic using generateContentStream(),
- * emitting incremental chunks to the UI as tokens arrive.
+ * Streams a live response from Firebase AI Logic Hybrid Inference using generateContentStream(),
+ * running on-device via Chrome Gemini Nano when available and falling back to cloud seamlessly.
  */
 export async function streamFirebaseAiLogic(
   opts: CallFirebaseAiOptions & {
@@ -256,7 +345,8 @@ export async function streamFirebaseAiLogic(
     const modelName = availableModels[i];
     let emittedAny = false;
     try {
-      const model = activeModelFactory(buildModelParams(modelName, opts));
+      const hybridParams = buildHybridModelParams(modelName, opts);
+      const model = activeModelFactory(hybridParams);
       const streamResult = await model.generateContentStream(parts);
       let fullText = '';
 
@@ -277,20 +367,21 @@ export async function streamFirebaseAiLogic(
         fullText = (finalResponse.text() || '').trim();
         if (fullText) opts.onChunk(fullText, fullText);
       }
+      const inferenceSource = resolveInferenceOrigin(finalResponse, hybridParams.mode);
       modelCooldownUntil.delete(modelName);
       return {
         text: fullText.trim(),
-        model: modelName,
+        model: inferenceSource === 'on_device' ? 'gemini-nano (on-device)' : modelName,
         sources: extractFirebaseGroundingSources(finalResponse),
+        inferenceSource,
       };
     } catch (err) {
       lastErr = err;
-      // Do not silently retry a different model if partial tokens were already shown to the user
       if (emittedAny) {
         throw classifyFirebaseAiError(err);
       }
       const classified = classifyFirebaseAiError(err);
-      if (classified.isFirebaseNotEnabled) {
+      if (classified.isFirebaseNotEnabled || isOnDeviceUnavailableError(err)) {
         throw classified;
       }
       const decision = getModelFailoverAction(classified);
@@ -517,7 +608,8 @@ export const firebaseAiLogic = {
     context: string;
     useSearch: boolean;
     replyLanguage: string;
-  }): Promise<{ text: string; model: string; sources: GroundingSource[] }> {
+    inferenceMode?: HybridInferencePreference;
+  }): Promise<{ text: string; model: string; sources: GroundingSource[]; inferenceSource: InferenceOrigin }> {
     const histText = Array.isArray(payload.history)
       ? payload.history
           .slice(-8)
@@ -534,6 +626,7 @@ export const firebaseAiLogic = {
       prompt,
       useSearch: Boolean(payload.useSearch),
       replyLanguage: payload.replyLanguage,
+      inferenceMode: payload.inferenceMode,
     });
   },
 
@@ -545,10 +638,11 @@ export const firebaseAiLogic = {
       context: string;
       useSearch: boolean;
       replyLanguage: string;
+      inferenceMode?: HybridInferencePreference;
     },
     onChunk: (accumulatedText: string, delta: string) => void,
     signal?: AbortSignal
-  ): Promise<{ text: string; model: string; sources: GroundingSource[] }> {
+  ): Promise<{ text: string; model: string; sources: GroundingSource[]; inferenceSource: InferenceOrigin }> {
     const histText = Array.isArray(payload.history)
       ? payload.history
           .slice(-8)
@@ -565,6 +659,7 @@ export const firebaseAiLogic = {
       prompt,
       useSearch: Boolean(payload.useSearch),
       replyLanguage: payload.replyLanguage,
+      inferenceMode: payload.inferenceMode,
       onChunk,
       signal,
     });
@@ -576,7 +671,8 @@ export const firebaseAiLogic = {
     subject: string;
     notesText?: string;
     file?: { base64: string; mimeType: string };
-  }): Promise<{ deck: FlashcardDeck; model: string }> {
+    inferenceMode?: HybridInferencePreference;
+  }): Promise<{ deck: FlashcardDeck; model: string; inferenceSource: InferenceOrigin }> {
     const sourceType: FlashcardDeck['sourceType'] = payload.file?.base64 ? 'photo_pdf' : 'pasted_notes';
     const prompt =
       `Target career/exam goal: ${wrapStudentData(payload.role || 'General Student', 160)}\n` +
@@ -596,10 +692,12 @@ export const firebaseAiLogic = {
       jsonMode: true,
       responseSchema: studyNotesSchema,
       media: payload.file?.base64 ? payload.file : undefined,
+      inferenceMode: payload.inferenceMode,
     });
     const parsed = parseJsonResponse<Record<string, unknown>>(result.text, {});
     const deck = normalizeFlashcardDeckResponse(parsed, payload.subject || payload.role, sourceType, result.model);
-    return { deck, model: result.model };
+    deck.inferenceSource = result.inferenceSource;
+    return { deck, model: result.model, inferenceSource: result.inferenceSource };
   },
 
   async explorePaths(payload: {

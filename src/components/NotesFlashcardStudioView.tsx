@@ -1,6 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import type { AppMode, FlashcardDeck, FlashcardItem, StudentData } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { AppMode, FlashcardDeck, FlashcardItem, HybridInferencePreference, StudentData } from '../types';
 import { api, ApiError, fileToPayload } from '../services/api';
+import {
+  detectOnDeviceModelStatus,
+  getHybridPreference,
+  ON_DEVICE_TEXT_CHAR_LIMIT,
+  setHybridPreference,
+  subscribeHybridPreference,
+  type OnDeviceAvailability,
+} from '../utils/hybridPreference';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -290,6 +298,17 @@ export function NotesFlashcardStudioView({
   const [selectedFile, setSelectedFile] = useState<{ base64: string; mimeType: string; name: string } | null>(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<{ message: string; guidance?: string } | null>(null);
+  const [hybridMode, setHybridMode] = useState<HybridInferencePreference>(() => getHybridPreference());
+  const [onDeviceStatus, setOnDeviceStatus] = useState<OnDeviceAvailability>('unavailable');
+
+  useEffect(() => {
+    const unsub = subscribeHybridPreference(setHybridMode);
+    void detectOnDeviceModelStatus().then(setOnDeviceStatus);
+    return unsub;
+  }, []);
+
+  const isLongDocument = notesText.trim().length > ON_DEVICE_TEXT_CHAR_LIMIT;
+  const routesToCloud = Boolean(selectedFile) || isLongDocument || hybridMode === 'only_in_cloud';
 
   // Recall quiz state
   const [quizAnswers, setQuizAnswers] = useState<Record<number, string>>({});
@@ -372,6 +391,7 @@ export function NotesFlashcardStudioView({
         subject: subjectInput.trim() || student.role || 'Study Notes',
         notesText: notesText.trim() || undefined,
         file: selectedFile ? { base64: selectedFile.base64, mimeType: selectedFile.mimeType } : undefined,
+        inferenceMode: hybridMode,
       });
 
       const newDeck = res.deck;
@@ -514,11 +534,39 @@ export function NotesFlashcardStudioView({
 
       {/* Create Deck from Multimodal Notes or Pasted Text */}
       <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-semibold text-slate-900">Generate a Flashcard Deck from Your Notes</h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Upload a clear photo of handwritten notes or a PDF page, paste chapter text, or combine both. Saved decks
-          sync automatically across devices when signed in with Google.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Generate a Flashcard Deck from Your Notes</h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Short text notes run on-device first with Chrome Gemini Nano (private &amp; zero-quota); long notes
+              (&gt;3,200 chars) and photo/PDF uploads automatically hand off to the cloud via Firebase AI Logic.
+            </p>
+          </div>
+          <div
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 text-xs"
+            role="group"
+            aria-label="Notes hybrid inference mode"
+          >
+            {(
+              [
+                { id: 'prefer_on_device', label: 'Hybrid' },
+                { id: 'only_on_device', label: 'On-device' },
+                { id: 'only_in_cloud', label: 'Cloud' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setHybridPreference(opt.id)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  hybridMode === opt.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <form onSubmit={handleGenerateDeck} className="mt-4 space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
@@ -589,8 +637,16 @@ export function NotesFlashcardStudioView({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-slate-500">
-              Structured JSON output · 6–8 flashcards + exam traps + 3 recall MCQs
+            <span className="text-xs text-slate-600">
+              {selectedFile
+                ? 'Photo/PDF attached · Routed to Cloud (Firebase AI Logic)'
+                : isLongDocument
+                  ? `Long notes (${notesText.trim().length.toLocaleString()} chars) · Routed to Cloud (Firebase AI Logic)`
+                  : routesToCloud
+                    ? 'Cloud mode selected · Firebase AI Logic'
+                    : hybridMode === 'only_on_device'
+                      ? `Private offline mode · Chrome Gemini Nano (${onDeviceStatus === 'available' ? 'ready' : 'requires Chrome AI'})`
+                      : `Hybrid mode (${notesText.trim().length.toLocaleString()} chars) · On-device Gemini Nano first, cloud fallback ready`}
             </span>
             <button
               type="submit"
@@ -673,6 +729,11 @@ export function NotesFlashcardStudioView({
                 <div className="text-xs text-slate-500">
                   {activeDeck.subject} · {activeDeck.cards.length} flashcards · {activeDeck.recallQuiz.length} recall
                   questions
+                  {activeDeck.inferenceSource === 'on_device'
+                    ? ' · Generated on-device (Gemini Nano)'
+                    : activeDeck.inferenceSource === 'in_cloud'
+                      ? ' · Generated in cloud (Firebase AI Logic)'
+                      : ''}
                 </div>
                 <h2 className="mt-1 text-lg font-semibold text-slate-900">{activeDeck.title}</h2>
               </div>

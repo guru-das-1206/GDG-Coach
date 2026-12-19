@@ -1,4 +1,3 @@
-import React from 'react';
 import type { AppMode, StudentData } from '../types';
 import { computeEvidenceReadiness, getNextMission, getWeakTopics } from '../utils/readiness';
 import { ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';

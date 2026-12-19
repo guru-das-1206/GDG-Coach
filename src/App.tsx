@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleProvider } from './firebase';
 import type { AppMode, HelpRequest, QuizQuestion, StudentData } from './types';
@@ -28,14 +28,48 @@ import {
 } from './utils/studentIdentity';
 import type { ExploredPath } from './types';
 import { CoachView } from './components/CoachView';
-import { PathExplorerView } from './components/PathExplorerView';
-import { SkillsCheckView } from './components/SkillsCheckView';
-import { MockPaperView, RapidQuizView, SyllabusView } from './components/ExamPracticeViews';
-import { DoubtSolverView, SkillBuilderView, VoiceInterviewView } from './components/InterviewDoubtSkillViews';
-import { LibraryView, ProgressView, StudyPlanView } from './components/PlanLibraryProgressViews';
-import { MentorDashboardView } from './components/MentorDashboardView';
-import { PeerRoomsView } from './components/PeerRoomsView';
-import { NotesFlashcardStudioView } from './components/NotesFlashcardStudioView';
+const PathExplorerView = lazy(() =>
+  import('./components/PathExplorerView').then((m) => ({ default: m.PathExplorerView }))
+);
+const SkillsCheckView = lazy(() =>
+  import('./components/SkillsCheckView').then((m) => ({ default: m.SkillsCheckView }))
+);
+const MockPaperView = lazy(() =>
+  import('./components/ExamPracticeViews').then((m) => ({ default: m.MockPaperView }))
+);
+const RapidQuizView = lazy(() =>
+  import('./components/ExamPracticeViews').then((m) => ({ default: m.RapidQuizView }))
+);
+const SyllabusView = lazy(() =>
+  import('./components/ExamPracticeViews').then((m) => ({ default: m.SyllabusView }))
+);
+const DoubtSolverView = lazy(() =>
+  import('./components/InterviewDoubtSkillViews').then((m) => ({ default: m.DoubtSolverView }))
+);
+const SkillBuilderView = lazy(() =>
+  import('./components/InterviewDoubtSkillViews').then((m) => ({ default: m.SkillBuilderView }))
+);
+const VoiceInterviewView = lazy(() =>
+  import('./components/InterviewDoubtSkillViews').then((m) => ({ default: m.VoiceInterviewView }))
+);
+const LibraryView = lazy(() =>
+  import('./components/PlanLibraryProgressViews').then((m) => ({ default: m.LibraryView }))
+);
+const ProgressView = lazy(() =>
+  import('./components/PlanLibraryProgressViews').then((m) => ({ default: m.ProgressView }))
+);
+const StudyPlanView = lazy(() =>
+  import('./components/PlanLibraryProgressViews').then((m) => ({ default: m.StudyPlanView }))
+);
+const MentorDashboardView = lazy(() =>
+  import('./components/MentorDashboardView').then((m) => ({ default: m.MentorDashboardView }))
+);
+const PeerRoomsView = lazy(() =>
+  import('./components/PeerRoomsView').then((m) => ({ default: m.PeerRoomsView }))
+);
+const NotesFlashcardStudioView = lazy(() =>
+  import('./components/NotesFlashcardStudioView').then((m) => ({ default: m.NotesFlashcardStudioView }))
+);
 import { DailyMicroGoalBar, MicroGoalModal } from './components/MicroGoalModal';
 import { ApiRateLimitBanner } from './components/ApiRateLimitBanner';
 import { SuccessConfetti } from './components/SuccessConfetti';
@@ -684,18 +718,20 @@ export default function App() {
 
   const handleDeleteAllData = useCallback(async () => {
     if (!student) return;
+    let failedCount = 0;
     try {
       await api.deleteProfile(student.uid);
-      if (firebaseUser) {
-        await Promise.allSettled([
-          deleteStudentProfileFromFirestore(firebaseUser.uid),
-          deleteAllMyCounsellorRequests(firebaseUser.uid),
-          deleteAllMyPathAudits(firebaseUser.uid),
-          leavePeerStudyRoom(firebaseUser.uid),
-        ]);
-      }
     } catch {
-      // Ignore if not saved yet
+      // Continue erasing cloud and local data even if the backend cache is unreachable
+    }
+    if (firebaseUser) {
+      const results = await Promise.allSettled([
+        deleteStudentProfileFromFirestore(firebaseUser.uid),
+        deleteAllMyCounsellorRequests(firebaseUser.uid),
+        deleteAllMyPathAudits(firebaseUser.uid),
+        leavePeerStudyRoom(firebaseUser.uid),
+      ]);
+      failedCount = results.filter((r) => r.status === 'rejected').length;
     }
     clearLocalProfile(student.uid);
     const fresh = createBlankStudent(student.uid, firebaseUser?.displayName || 'Student');
@@ -708,9 +744,16 @@ export default function App() {
     setStudent(fresh);
     setConfirmDelete(false);
     setSettingsOpen(false);
+    setMobileNavOpen(false);
     setLegalModalTab(null);
     setMode('coach');
-    notify('Consent withdrawn and all saved profile data, requests, audits & local cache erased.');
+    if (failedCount > 0) {
+      notify(
+        'Local data erased, but some cloud items could not be deleted right now. Please sign in again and retry or email sarkarmadhu1206@gmail.com.'
+      );
+    } else {
+      notify('Consent withdrawn and all saved profile data, requests, audits & local cache erased.');
+    }
   }, [student, firebaseUser, notify]);
 
   const handleSelectGoal = useCallback(
@@ -1465,141 +1508,150 @@ export default function App() {
             />
           )}
 
-          {mode === 'explorer' && (
-            <PathExplorerView
-              student={student}
-              isFirebaseSignedIn={Boolean(firebaseUser)}
-              onUpdateStudent={updateStudent}
-              onSelectGoal={handleSelectGoal}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-16 text-sm text-slate-500">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-teal-700" aria-hidden="true" />
+                Loading view…
+              </div>
+            }
+          >
+            {mode === 'explorer' && (
+              <PathExplorerView
+                student={student}
+                isFirebaseSignedIn={Boolean(firebaseUser)}
+                onUpdateStudent={updateStudent}
+                onSelectGoal={handleSelectGoal}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'skillcheck' && (
-            <SkillsCheckView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'skillcheck' && (
+              <SkillsCheckView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'syllabus' && (
-            <SyllabusView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'syllabus' && (
+              <SyllabusView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'mock' && (
-            <MockPaperView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'mock' && (
+              <MockPaperView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'quiz' && (
-            <RapidQuizView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-              externalQuiz={externalQuiz}
-              onClearExternalQuiz={() => setExternalQuiz(null)}
-            />
-          )}
+            {mode === 'quiz' && (
+              <RapidQuizView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+                externalQuiz={externalQuiz}
+                onClearExternalQuiz={() => setExternalQuiz(null)}
+              />
+            )}
 
-          {mode === 'interview' && (
-            <VoiceInterviewView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-              readAloud={readAloud}
-            />
-          )}
+            {mode === 'interview' && (
+              <VoiceInterviewView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+                readAloud={readAloud}
+              />
+            )}
 
-          {mode === 'doubt' && (
-            <DoubtSolverView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'doubt' && (
+              <DoubtSolverView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'notes' && (
-            <NotesFlashcardStudioView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'notes' && (
+              <NotesFlashcardStudioView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'skills' && (
-            <SkillBuilderView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'skills' && (
+              <SkillBuilderView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'plan' && (
-            <StudyPlanView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'plan' && (
+              <StudyPlanView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'library' && (
-            <LibraryView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-              onLaunchQuiz={(qs) => {
-                setExternalQuiz(qs);
-                navigateTo('quiz');
-              }}
-            />
-          )}
+            {mode === 'library' && (
+              <LibraryView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+                onLaunchQuiz={(qs) => {
+                  setExternalQuiz(qs);
+                  navigateTo('quiz');
+                }}
+              />
+            )}
 
-          {mode === 'progress' && (
-            <ProgressView
-              student={student}
-              onUpdateStudent={updateStudent}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'progress' && (
+              <ProgressView
+                student={student}
+                onUpdateStudent={updateStudent}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'rooms' && (
-            <PeerRoomsView
-              student={student}
-              firebaseUser={firebaseUser}
-              signingIn={signingIn}
-              onGoogleSignIn={handleGoogleSignIn}
-              onNavigate={navigateTo}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'rooms' && (
+              <PeerRoomsView
+                student={student}
+                firebaseUser={firebaseUser}
+                signingIn={signingIn}
+                onGoogleSignIn={handleGoogleSignIn}
+                onNavigate={navigateTo}
+                onNotify={notify}
+              />
+            )}
 
-          {mode === 'mentor' && (
-            <MentorDashboardView
-              mentorToken={mentorToken}
-              onSetMentorToken={setMentorToken}
-              onNotify={notify}
-            />
-          )}
+            {mode === 'mentor' && (
+              <MentorDashboardView
+                mentorToken={mentorToken}
+                onSetMentorToken={setMentorToken}
+                onNotify={notify}
+              />
+            )}
+          </Suspense>
         </main>
 
         {/* Quiet DPDP & Legal Transparency Footer */}
@@ -1767,6 +1819,7 @@ export default function App() {
           onExportData={handleExportMyData}
           onRequestDelete={() => {
             setLegalModalTab(null);
+            setMobileNavOpen(true);
             setSettingsOpen(true);
             setConfirmDelete(true);
           }}

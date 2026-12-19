@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAI, GoogleAIBackend } from 'firebase/ai';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { doc, getDocFromServer, initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import firebaseAiConfig from '../firebase-ai-config.json';
 
@@ -23,7 +23,11 @@ if (typeof window !== 'undefined' && appCheckSiteKey) {
   });
 }
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = initializeFirestore(
+  app,
+  { experimentalAutoDetectLongPolling: true },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 export const ai = getAI(aiApp, { backend: new GoogleAIBackend() });
 export const aiProjectId = firebaseAiConfig.projectId;

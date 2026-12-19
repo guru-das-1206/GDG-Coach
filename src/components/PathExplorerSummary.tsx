@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import type { AppMode, ExploredPath, StudentData } from '../types';
 import { buildReadinessTrendSeries } from '../utils/pathRoadmap';
 import { ArrowRight, ArrowUpRight, GitCompareArrows, TrendingUp } from 'lucide-react';

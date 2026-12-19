@@ -1,4 +1,3 @@
-import React from 'react';
 import type { AppMode, ExploredPath, StudentData } from '../types';
 import { buildSkillGapRoadmap } from '../utils/skillGapRoadmap';
 import { ArrowRight, CalendarDays, CheckCircle2, Target, Zap } from 'lucide-react';

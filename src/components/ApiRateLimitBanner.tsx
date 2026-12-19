@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react';
 import type { AppMode } from '../types';
 import type { ApiRateLimitState } from '../utils/apiRetryPolicy';

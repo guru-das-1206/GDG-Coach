@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Download, ShieldCheck, Trash2, X } from 'lucide-react';
 import { PRIVACY_NOTICE_VERSION } from '../utils/privacyCompliance';
 

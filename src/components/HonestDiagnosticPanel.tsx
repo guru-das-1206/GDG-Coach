@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { AppMode, ExploredPath, StudentData } from '../types';
 import { OPEN_PATHS_CATALOG } from '../data/openPathsCatalog';
 import {

@@ -26,33 +26,6 @@ interface BaseProps {
   onNotify: (msg: string) => void;
 }
 
-function GoalRequiredNotice({ title, onNavigate }: { title: string; onNavigate: (mode: AppMode) => void }) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-6">
-      <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-      <p className="mt-2 text-sm text-slate-600">
-        Please set your goal in <strong>Coach</strong> or pick a route in <strong>Path Explorer</strong> first.
-      </p>
-      <div className="mt-4 flex gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('explorer')}
-          className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
-        >
-          Open Path Explorer
-        </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('coach')}
-          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-        >
-          Go to Coach
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // ==========================================
 // 1. RAPID QUIZ
 // ==========================================

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AppMode, ExploredPath, StudentData } from '../types';
 import { buildVisualRoadmapPhases } from '../utils/pathRoadmap';
 import { sanitizeExternalUrl } from '../utils/readiness';

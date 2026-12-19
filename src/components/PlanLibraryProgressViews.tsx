@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import type { AppMode, QuizQuestion, StudentData } from '../types';
 import { api, ApiError, fileToPayload } from '../services/api';
 import {

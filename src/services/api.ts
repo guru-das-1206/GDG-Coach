@@ -483,6 +483,8 @@ export const api = {
     useSearch: boolean;
     replyLanguage: string;
     inferenceMode?: HybridInferencePreference;
+    studentName?: string;
+    answerStyle?: 'direct' | 'step_by_step' | 'quiz_me' | 'action_plan';
   }) =>
     aiCall<{ text: string; model: string; sources: GroundingSource[]; inferenceSource?: InferenceOrigin }>(
       '/api/ai/coach',
@@ -503,6 +505,8 @@ export const api = {
       useSearch: boolean;
       replyLanguage: string;
       inferenceMode?: HybridInferencePreference;
+      studentName?: string;
+      answerStyle?: 'direct' | 'step_by_step' | 'quiz_me' | 'action_plan';
     },
     onChunk: (accumulatedText: string, delta: string) => void,
     signal?: AbortSignal

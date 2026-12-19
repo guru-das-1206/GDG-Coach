@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { DailyMicroGoal, StudentData } from '../types';
 import { buildMicroGoalSuggestions, getTodayIsoDate, MICRO_GOAL_MAX_LENGTH } from '../utils/microGoal';
+import { getFirstName } from '../utils/studentIdentity';
 import { CheckCircle2, Clock, Edit3, Flame, Sparkles, Target, X } from 'lucide-react';
 
 interface MicroGoalModalProps {
@@ -72,7 +73,7 @@ export function MicroGoalModal({ open, student, initialGoal, onSave, onSkip, onC
         </div>
 
         <p className="mt-2.5 text-sm text-slate-600">
-          Hi {student.displayName || 'there'} — pick a single achievable target you can finish in one sitting. Completing
+          {getFirstName(student.displayName) ? `Hi ${getFirstName(student.displayName)} — p` : 'P'}ick a single achievable target you can finish in one sitting. Completing
           small daily goals builds momentum faster than overwhelming plans.
         </p>
 

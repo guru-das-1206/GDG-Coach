@@ -148,9 +148,15 @@ export const MODE_GUIDE: ModeGuideItem[] = [
 
 export function createBlankStudent(uid: string, displayName = 'Student'): StudentData {
   const today = new Date().toISOString().slice(0, 10);
+  const cleanName = displayName.trim() || 'Student';
+  const firstName =
+    cleanName && !/^(student|guest|learner)$/i.test(cleanName)
+      ? cleanName.replace(/\([^)]*\)/g, '').trim().split(/\s+/)[0]
+      : '';
+  const welcomePrefix = firstName ? `Welcome, ${firstName}!` : 'Welcome!';
   return {
     uid,
-    displayName,
+    displayName: cleanName,
     notice_ok: false,
     step: 'ask_role',
     role: '',
@@ -195,21 +201,27 @@ export function createBlankStudent(uid: string, displayName = 'Student'): Studen
         id: 'welcome-1',
         role: 'assistant',
         content:
-          'Welcome! I am Madam Shama, your career and exam coach. Tell me your target exam, job role, or what you are currently studying—or open **Path Explorer** if you want to discover all realistic routes open to you.',
+          `${welcomePrefix} I am Madam Shama, your career and exam coach. Ask me any subject doubt, study question, or share your target exam/goal below—or open **Path Explorer** to discover routes tailored to you.`,
       },
     ],
   };
 }
 
-export function createDemoStudent(uid: string): StudentData {
+export function createDemoStudent(uid: string, displayName?: string): StudentData {
   const today = new Date();
   const isoOffset = (daysAgo: number) => {
     const d = new Date(today.getTime() - daysAgo * 86400000);
     return d.toISOString().slice(0, 10);
   };
+  const resolvedName = (displayName || '').trim() || 'Ananya Sharma';
+  const firstName =
+    resolvedName && !/^(student|guest|learner)$/i.test(resolvedName)
+      ? resolvedName.replace(/\([^)]*\)/g, '').trim().split(/\s+/)[0]
+      : '';
+  const welcomeBackPrefix = firstName ? `Welcome back, ${firstName}!` : 'Welcome back!';
   return {
     uid,
-    displayName: 'Ananya Sharma',
+    displayName: resolvedName,
     notice_ok: true,
     step: 'coach_mode',
     role: 'Junior Data Analyst',
@@ -504,7 +516,7 @@ export function createDemoStudent(uid: string): StudentData {
         id: 'demo-m1',
         role: 'assistant',
         content:
-          'Welcome back, Ananya! Your evidence-based readiness for **Junior Data Analyst** is currently tracked across your Skills Check, quizzes, mock papers, and interviews. Take a Rapid Quiz on **SQL Queries & Joins** or explore alternative routes in **Path Explorer**.',
+          `${welcomeBackPrefix} Your evidence-based readiness for **Junior Data Analyst** is currently tracked across your Skills Check, quizzes, mock papers, and interviews. Take a Rapid Quiz on **SQL Queries & Joins** or explore alternative routes in **Path Explorer**.`,
       },
     ],
   };

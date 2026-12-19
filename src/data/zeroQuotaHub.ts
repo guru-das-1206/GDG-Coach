@@ -1016,15 +1016,19 @@ export const STARTER_PATH_BLUEPRINTS: StarterPathBlueprint[] = [
  * (Grades 9–12) can immediately chat with AI Coach on school subjects, test multi-subject
  * rotation, try zero-quota STEM diagnostics, and explore future pathways.
  */
-export function createHighSchoolStarterStudent(uid: string): StudentData {
+export function createHighSchoolStarterStudent(uid: string, displayName?: string): StudentData {
   const today = new Date();
   const isoOffset = (daysAgo: number) => new Date(today.getTime() - daysAgo * 86400000).toISOString().slice(0, 10);
   const hsBlueprint = STARTER_PATH_BLUEPRINTS[0];
   const hsSyllabus = STARTER_MULTI_SUBJECT_SYLLABI[0];
+  const resolvedName = (displayName || '').trim() || 'High School Student';
+  const greetingName = resolvedName.replace(/\([^)]*\)/g, '').trim().split(/\s+/)[0];
+  const welcomePrefix =
+    greetingName && !/^(student|high)$/i.test(greetingName) ? `Welcome, ${greetingName}!` : 'Welcome!';
 
   return {
     uid,
-    displayName: 'Rohan Verma (Class 11)',
+    displayName: resolvedName,
     notice_ok: true,
     step: 'coach_mode',
     role: 'High School Science (Class 11–12) & Engineering/Science Foundation',
@@ -1164,7 +1168,7 @@ export function createHighSchoolStarterStudent(uid: string): StudentData {
         id: 'hs-m1',
         role: 'assistant',
         content:
-          'Welcome, Rohan! I am Madam Shama, your High School & Future Coach. I see your **Physics, Chemistry, and Mathematics** syllabus is loaded—ask me any subject doubt below, pick a quick subject starter, or explore your future streams and scholarship tracks in **Path Explorer**.',
+          `${welcomePrefix} I am Madam Shama, your High School & Future Coach. I see your **Physics, Chemistry, and Mathematics** syllabus is loaded—ask me any subject doubt below, pick a quick subject starter, or explore your future streams and scholarship tracks in **Path Explorer**.`,
       },
     ],
   };

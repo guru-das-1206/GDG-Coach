@@ -18,6 +18,11 @@ import { computeEvidenceReadiness, computeReadinessScore, getLevelForScore, getS
 import { getTodayIsoDate, shouldShowMicroGoalPopup } from './utils/microGoal';
 import { evaluateBadges } from './utils/badges';
 import { clearLocalProfile, loadLocalProfile, saveLocalProfile } from './utils/localFirstStore';
+import {
+  isSampleStudentName,
+  personalizeMessagesForStudent,
+  resolveSignedInDisplayName,
+} from './utils/studentIdentity';
 import type { ExploredPath } from './types';
 import { CoachView } from './components/CoachView';
 import { PathExplorerView } from './components/PathExplorerView';
@@ -213,17 +218,33 @@ export default function App() {
     const today = new Date().toISOString().slice(0, 10);
 
     if (firebaseUser) {
+      const healProfileForGoogleUser = (profile: StudentData): { data: StudentData; healed: boolean } => {
+        const resolvedName = resolveSignedInDisplayName(
+          profile.displayName,
+          firebaseUser.displayName,
+          firebaseUser.email
+        );
+        const msgFix = personalizeMessagesForStudent(profile.messages || [], resolvedName);
+        const healed = resolvedName !== profile.displayName || msgFix.changed;
+        return {
+          data: {
+            ...profile,
+            uid: firebaseUser.uid,
+            displayName: resolvedName,
+            messages: msgFix.messages,
+            notice_ok: autostart ? true : profile.notice_ok,
+          },
+          healed,
+        };
+      };
+
       // Local-first immediate hydration before Firestore snapshot arrives
       const localCached = loadLocalProfile(firebaseUser.uid);
       if (localCached) {
         skipNextSaveRef.current = true;
         suppressBadgeToastRef.current = true;
-        setStudent({
-          ...localCached,
-          uid: firebaseUser.uid,
-          displayName: localCached.displayName || firebaseUser.displayName || 'Student',
-          notice_ok: autostart ? true : localCached.notice_ok,
-        });
+        const { data: healedLocal } = healProfileForGoogleUser(localCached);
+        setStudent(healedLocal);
         hydratedRef.current = true;
         setHydrating(false);
       }
@@ -238,33 +259,39 @@ export default function App() {
               : [...(cloudProfile.activity || []), today];
             skipNextSaveRef.current = true;
             suppressBadgeToastRef.current = true;
+            let shouldRepairCloud = false;
+            let repairedForCloud: StudentData | null = null;
             setStudent((prev) => {
               // Never wipe an in-progress local timed mock paper when an older cloud snapshot arrives
               const preservedExam =
                 cloudProfile.active_exam ??
                 (prev && prev.uid === firebaseUser.uid && prev.active_exam ? prev.active_exam : null);
-              const merged: StudentData = {
+              const { data: healed, healed: wasHealed } = healProfileForGoogleUser({
                 ...cloudProfile,
-                uid: firebaseUser.uid,
-                displayName: cloudProfile.displayName || firebaseUser.displayName || 'Student',
-                notice_ok: autostart ? true : cloudProfile.notice_ok,
                 activity: nextActivity,
                 last_visit: today,
                 active_exam: preservedExam,
-              };
-              saveLocalProfile(firebaseUser.uid, merged);
-              return merged;
+              });
+              shouldRepairCloud = wasHealed;
+              repairedForCloud = healed;
+              saveLocalProfile(firebaseUser.uid, healed);
+              return healed;
             });
+            if (shouldRepairCloud && repairedForCloud) {
+              saveStudentProfileToFirestore(firebaseUser.uid, repairedForCloud).catch(() => {});
+            }
             setCloudSynced(true);
           } else if (!initialized) {
-            const initial =
+            const authName = resolveSignedInDisplayName('', firebaseUser.displayName, firebaseUser.email);
+            const rawInitial =
               localCached ||
               (autostart
-                ? { ...createDemoStudent(firebaseUser.uid), displayName: firebaseUser.displayName || 'Ananya Sharma' }
+                ? createDemoStudent(firebaseUser.uid, authName)
                 : {
-                    ...createBlankStudent(firebaseUser.uid, firebaseUser.displayName || 'Student'),
+                    ...createBlankStudent(firebaseUser.uid, authName),
                     notice_ok: true,
                   });
+            const { data: initial } = healProfileForGoogleUser(rawInitial);
             skipNextSaveRef.current = true;
             suppressBadgeToastRef.current = true;
             saveLocalProfile(firebaseUser.uid, initial);
@@ -552,8 +579,12 @@ export default function App() {
 
   const handleLoadDemo = useCallback(() => {
     if (!student) return;
-    const demo = createDemoStudent(student.uid);
-    if (firebaseUser?.displayName) demo.displayName = firebaseUser.displayName;
+    const preferredName = firebaseUser
+      ? resolveSignedInDisplayName(student.displayName, firebaseUser.displayName, firebaseUser.email)
+      : !isSampleStudentName(student.displayName)
+        ? student.displayName
+        : undefined;
+    const demo = createDemoStudent(student.uid, preferredName);
     skipNextSaveRef.current = true;
     suppressBadgeToastRef.current = true;
     setStudent(demo);
@@ -561,13 +592,17 @@ export default function App() {
     if (firebaseUser) {
       saveStudentProfileToFirestore(firebaseUser.uid, demo).catch(() => {});
     }
-    notify('Loaded college demo profile (Junior Data Analyst with 7 paths & trends).');
+    notify('Loaded college sample roadmap (Junior Data Analyst with 7 paths & trends).');
   }, [student, firebaseUser, notify]);
 
   const handleLoadHighSchoolDemo = useCallback(() => {
     if (!student) return;
-    const hs = createHighSchoolStarterStudent(student.uid);
-    if (firebaseUser?.displayName) hs.displayName = firebaseUser.displayName;
+    const preferredName = firebaseUser
+      ? resolveSignedInDisplayName(student.displayName, firebaseUser.displayName, firebaseUser.email)
+      : !isSampleStudentName(student.displayName)
+        ? student.displayName
+        : undefined;
+    const hs = createHighSchoolStarterStudent(student.uid, preferredName);
     skipNextSaveRef.current = true;
     suppressBadgeToastRef.current = true;
     setStudent(hs);
@@ -575,12 +610,17 @@ export default function App() {
     if (firebaseUser) {
       saveStudentProfileToFirestore(firebaseUser.uid, hs).catch(() => {});
     }
-    notify('Loaded High School Junior profile (Class 11 Science with Physics, Chemistry & Maths).');
+    notify('Loaded High School starter (Physics, Chemistry & Maths syllabus ready).');
   }, [student, firebaseUser, notify]);
 
   const handleResetFresh = useCallback(() => {
     if (!student) return;
-    const fresh = createBlankStudent(student.uid, student.displayName || 'Student');
+    const preferredName = firebaseUser
+      ? resolveSignedInDisplayName(student.displayName, firebaseUser.displayName, firebaseUser.email)
+      : !isSampleStudentName(student.displayName)
+        ? student.displayName
+        : 'Student';
+    const fresh = createBlankStudent(student.uid, preferredName);
     fresh.notice_ok = true;
     skipNextSaveRef.current = true;
     suppressBadgeToastRef.current = true;
@@ -1153,6 +1193,7 @@ export default function App() {
           {mode === 'coach' && (
             <CoachView
               student={student}
+              googleDisplayName={firebaseUser?.displayName || ''}
               onUpdateStudent={updateStudent}
               onNavigate={navigateTo}
               onLoadDemo={handleLoadDemo}

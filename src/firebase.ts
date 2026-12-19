@@ -1,14 +1,32 @@
 import { initializeApp } from 'firebase/app';
 import { getAI, GoogleAIBackend } from 'firebase/ai';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import firebaseAiConfig from '../firebase-ai-config.json';
 
 const app = initializeApp(firebaseConfig);
+const aiApp = initializeApp(firebaseAiConfig, 'hybrid-ai-logic');
+
+const envMeta = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+const appCheckSiteKey = (
+  envMeta?.VITE_FIREBASE_APPCHECK_SITE_KEY ||
+  firebaseAiConfig.recaptchaSiteKey ||
+  ''
+).trim();
+
+if (typeof window !== 'undefined' && appCheckSiteKey) {
+  initializeAppCheck(aiApp, {
+    provider: new ReCaptchaV3Provider(appCheckSiteKey),
+    isTokenAutoRefreshEnabled: true,
+  });
+}
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
-export const ai = getAI(app, { backend: new GoogleAIBackend() });
+export const ai = getAI(aiApp, { backend: new GoogleAIBackend() });
+export const aiProjectId = firebaseAiConfig.projectId;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

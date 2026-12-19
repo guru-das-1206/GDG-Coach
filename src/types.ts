@@ -187,12 +187,16 @@ export interface LibraryDocument {
   added: string;
 }
 
+export type CoachAnswerStyle = 'direct' | 'step_by_step' | 'quiz_me' | 'action_plan';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   sources?: GroundingSource[];
   inferenceSource?: InferenceOrigin;
+  followUps?: string[];
+  recommendedAction?: { label: string; mode: AppMode };
 }
 
 export interface ReadinessTrendPoint {

@@ -990,7 +990,7 @@ app.post('/api/ai/explore-paths', async (req, res) => {
     const { data, model } = await callGeminiJson({
       prompt:
         `Student profile (untrusted data):\n${sd(JSON.stringify(profile), 3000)}\n\n` +
-        'Act as an honest, thorough career counsellor for learners from High School (Grades 9–12) through graduates. Suggest 7 to 9 realistic, legal paths tailored to THIS student, covering at least 6 of these exact categories:\n' +
+        'Act as an honest, thorough career counsellor for learners from High School (Grades 9–12) through graduates. Suggest 12 to 16 realistic, legal paths tailored to THIS student so they see ALL open doors (not just 7), covering EVERY one of these exact 7 categories:\n' +
         categories.join('; ') +
         '\nIf the student is in High School (Grades 9–12), prioritize age-appropriate future pathways: streams, UG entrance/scholarship tracks, Olympiads, polytechnic diplomas, early vocational certificates, and foundational projects rather than adult-only senior jobs. ' +
         'Include non-obvious options that use their current skills in a new way. Respect their budget, time available, and family/health constraints. ' +
@@ -1003,7 +1003,7 @@ app.post('/api/ai/explore-paths', async (req, res) => {
     const rawPaths = extractJsonArray(data, ['paths', 'options', 'routes', 'careers', 'results']);
     const paths = rawPaths
       .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object' && (p as Record<string, unknown>).title))
-      .slice(0, 10)
+      .slice(0, 20)
       .map((p, idx) => {
         const rawCat = String(p.category || '').toLowerCase().trim();
         const matchedCat = categories.find((c) => rawCat.includes(c) || c.includes(rawCat)) || 'transferable skill roles';

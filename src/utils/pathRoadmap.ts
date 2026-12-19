@@ -371,6 +371,13 @@ export function sanitizeProfileForFirestore(uid: string, student: StudentData): 
     situation: clampStr(student.situation, 2000),
     exam_duration: Math.max(5, Math.min(360, Math.round(Number(student.exam_duration) || 60))),
     skill_projects_completed: Math.max(0, Math.min(500, Math.round(Number(student.skill_projects_completed) || 0))),
+    readiness_division:
+      student.readiness_division === 'beginner' ||
+      student.readiness_division === 'intermediate' ||
+      student.readiness_division === 'exam_ready'
+        ? student.readiness_division
+        : null,
+    consent: isPlainObj(student.consent) ? student.consent : null,
     selected_path_id: student.selected_path_id ? clampStr(student.selected_path_id, 128) : null,
     compared_path_ids: Array.isArray(student.compared_path_ids)
       ? student.compared_path_ids.filter((x) => typeof x === 'string').slice(0, 4)

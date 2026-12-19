@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AppMode, ExploredPath, ExplorerProfileInput, PathAuditEntry, PathCategory, StudentData } from '../types';
 import { api, ApiError } from '../services/api';
 import {
@@ -8,6 +8,14 @@ import {
 } from '../services/firestoreService';
 import { sanitizeExternalUrl } from '../utils/readiness';
 import { STARTER_PATH_BLUEPRINTS, type StarterPathBlueprint } from '../data/zeroQuotaHub';
+import {
+  ALL_PATH_CATEGORIES,
+  filterOpenCatalog,
+  OPEN_PATHS_CATALOG,
+  type PathStageFilter,
+} from '../data/openPathsCatalog';
+import { scorePathFitForStudent } from '../utils/readinessDivision';
+import { HonestDiagnosticPanel } from './HonestDiagnosticPanel';
 import { PathExplorerSummary } from './PathExplorerSummary';
 import { PathRoadmapGraphic } from './PathRoadmapGraphic';
 import { GoalComparisonView } from './GoalComparisonView';
@@ -25,20 +33,19 @@ import {
   Loader2,
   Map as MapIcon,
   MessageSquareHeart,
+  Search,
   SearchCheck,
   Target,
   TrendingUp,
 } from 'lucide-react';
 
-const CATEGORIES: Array<{ id: 'all' | PathCategory; label: string }> = [
-  { id: 'all', label: 'All routes' },
-  { id: 'government exams and jobs', label: 'Government & exams' },
-  { id: 'private jobs', label: 'Private jobs' },
-  { id: 'higher studies and scholarships', label: 'Higher studies' },
-  { id: 'skill certificates and apprenticeships', label: 'Certificates & apprenticeships' },
-  { id: 'freelancing and entrepreneurship', label: 'Freelancing & business' },
-  { id: 'study or work abroad', label: 'Study or work abroad' },
-  { id: 'transferable skill roles', label: 'New ways to use skills' },
+const CATEGORIES = ALL_PATH_CATEGORIES;
+
+const STAGE_FILTERS: Array<{ id: PathStageFilter; label: string }> = [
+  { id: 'all', label: 'All stages' },
+  { id: 'high_school', label: 'High School' },
+  { id: 'college', label: 'College' },
+  { id: 'graduate_switcher', label: 'Graduate / Switcher' },
 ];
 
 interface PathExplorerViewProps {
@@ -63,6 +70,9 @@ export function PathExplorerView({
   const [subView, setSubView] = useState<'explore' | 'compare' | 'insights'>('explore');
   const [showIntake, setShowIntake] = useState<boolean>(paths.length === 0);
   const [activeCategory, setActiveCategory] = useState<'all' | PathCategory>('all');
+  const [catalogStage, setCatalogStage] = useState<PathStageFilter>('all');
+  const [catalogCategory, setCatalogCategory] = useState<'all' | PathCategory>('all');
+  const [catalogQuery, setCatalogQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [goalSwitchingId, setGoalSwitchingId] = useState<string | null>(null);
@@ -316,6 +326,43 @@ export function PathExplorerView({
   const filteredPaths =
     activeCategory === 'all' ? paths : paths.filter((p) => p.category === activeCategory);
 
+  const filteredCatalog = useMemo(() => {
+    const raw = filterOpenCatalog({
+      category: catalogCategory,
+      stage: catalogStage,
+      query: catalogQuery,
+    });
+    return raw
+      .map((path) => ({ path, fitScore: scorePathFitForStudent(path, student) }))
+      .sort((a, b) => b.fitScore - a.fitScore);
+  }, [catalogCategory, catalogStage, catalogQuery, student]);
+
+  const handleAdoptCatalogPath = (p: ExploredPath, scrollToRoadmap = true) => {
+    const alreadyExists = paths.find((x) => x.title.toLowerCase() === p.title.toLowerCase());
+    if (alreadyExists) {
+      handleSelectPath(alreadyExists.id, scrollToRoadmap);
+      return;
+    }
+    onUpdateStudent((prev) => {
+      const existing = prev.explorer?.paths || [];
+      return {
+        ...prev,
+        explorer: {
+          paths: [p, ...existing],
+          date: prev.explorer?.date || new Date().toISOString().slice(0, 10),
+        },
+        selected_path_id: p.id,
+      };
+    });
+    setSubView('explore');
+    onNotify(`Added "${p.title}" to your mapped routes.`);
+    if (scrollToRoadmap) {
+      window.setTimeout(() => {
+        roadmapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 90);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header + Sub-view switcher */}
@@ -404,9 +451,20 @@ export function PathExplorerView({
         />
       )}
 
-      {/* SUBVIEW 1: STARTER BLUEPRINTS + SKILL-GAP ROADMAP + SUMMARY + VISUAL ROADMAP + INTAKE + PATH CARDS */}
+      {/* SUBVIEW 1: DIVISION & DIAGNOSTIC + STARTER BLUEPRINTS + SKILL-GAP + SUMMARY + ROADMAP + ALL OPEN PATHS */}
       {subView === 'explore' && (
         <>
+          {/* 3-Division Selector + Honest Strengths/Gaps/Ready-to-Go & Easier Path Check */}
+          <HonestDiagnosticPanel
+            student={student}
+            defaultExpanded
+            onChangeDivision={(div) =>
+              onUpdateStudent((prev) => ({ ...prev, readiness_division: div }))
+            }
+            onNavigate={onNavigate}
+            onSelectEasierPath={(path) => handleAdoptCatalogPath(path, true)}
+          />
+
           {/* Zero-Quota Instant Starter Blueprints for High School, College, and Career/Exam Learners */}
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -893,6 +951,177 @@ export function PathExplorerView({
               </div>
             </section>
           )}
+
+          {/* ALL OPEN & AVAILABLE PATHWAYS CATALOG (26+ routes, zero AI quota, never capped at 7) */}
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">
+                  All Open Pathways Library ({OPEN_PATHS_CATALOG.length} routes)
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Every realistic door open across all 7 categories — government exams, private jobs, higher studies,
+                  apprenticeships, freelancing, study abroad, and transferable roles — ranked honestly by your current fit.
+                </p>
+              </div>
+              <span className="font-mono-num text-xs text-slate-500">
+                Showing {filteredCatalog.length} of {OPEN_PATHS_CATALOG.length}
+              </span>
+            </div>
+
+            {/* Search + Stage Filter */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="relative flex-1 sm:max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={catalogQuery}
+                  onChange={(e) => setCatalogQuery(e.target.value)}
+                  placeholder="Search exams, roles, skills, or scholarships..."
+                  aria-label="Search all open pathways"
+                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                />
+              </div>
+
+              <div role="tablist" aria-label="Filter open pathways by stage" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+                {STAGE_FILTERS.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={catalogStage === st.id}
+                    onClick={() => setCatalogStage(st.id)}
+                    className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      catalogStage === st.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Category Filter across all 7 categories */}
+            <div className="flex flex-wrap gap-1.5 border-b border-slate-100 pb-3" role="tablist" aria-label="Filter open pathways by category">
+              {CATEGORIES.map((cat) => {
+                const count =
+                  cat.id === 'all'
+                    ? OPEN_PATHS_CATALOG.length
+                    : OPEN_PATHS_CATALOG.filter((p) => p.category === cat.id).length;
+                const active = catalogCategory === cat.id;
+                return (
+                  <button
+                    key={`cat-lib-${cat.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCatalogCategory(cat.id)}
+                    className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    {cat.label} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
+            {filteredCatalog.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No pathways matched your search. Clear filters to see all {OPEN_PATHS_CATALOG.length} open options.
+              </p>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {filteredCatalog.map(({ path: cp, fitScore }) => {
+                  const isCurrentGoal = student.role.toLowerCase() === cp.title.toLowerCase();
+                  const fitTone =
+                    fitScore >= 68
+                      ? 'text-emerald-800'
+                      : fitScore >= 50
+                        ? 'text-teal-800'
+                        : 'text-amber-800';
+                  const barTone =
+                    fitScore >= 68
+                      ? 'bg-emerald-600'
+                      : fitScore >= 50
+                        ? 'bg-teal-600'
+                        : 'bg-amber-500';
+                  return (
+                    <article
+                      key={cp.id}
+                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/40 p-4 transition-colors hover:border-teal-600/60 hover:bg-white"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span className="truncate capitalize">{cp.category}</span>
+                          <span className={`font-mono-num shrink-0 font-semibold ${fitTone}`}>
+                            {fitScore}% fit
+                          </span>
+                        </div>
+                        <h3 className="mt-1 text-sm font-semibold leading-snug text-slate-900">{cp.title}</h3>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                          <div className={`h-full rounded-full ${barTone}`} style={{ width: `${fitScore}%` }} />
+                        </div>
+                        <p className="mt-2 text-xs leading-relaxed text-slate-600">{cp.why_fit}</p>
+                        <div className="mt-2.5 space-y-1 text-[11px] text-slate-600">
+                          <div>
+                            <strong className="text-slate-800">Timeline:</strong> {cp.timeline}
+                          </div>
+                          <div>
+                            <strong className="text-slate-800">Cost:</strong> {cp.cost}
+                          </div>
+                          <div>
+                            <strong className="text-slate-800">Backup:</strong> {cp.backup}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-4 flex flex-wrap gap-1.5 border-t border-slate-200/70 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => handleAdoptCatalogPath(cp, true)}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-800 hover:border-teal-600 hover:text-teal-800"
+                        >
+                          <MapIcon className="h-3 w-3 text-teal-700" aria-hidden="true" />
+                          Roadmap
+                        </button>
+                        <button
+                          type="button"
+                          disabled={goalSwitchingId === cp.id || isCurrentGoal}
+                          onClick={() => void handleMakeGoal(cp)}
+                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-medium ${
+                            isCurrentGoal
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : 'bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60'
+                          }`}
+                        >
+                          {isCurrentGoal ? (
+                            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Target className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          {isCurrentGoal ? 'Active goal' : 'Make goal'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCounsellorModalPath(cp);
+                            setCounsellorMessage('');
+                          }}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          <MessageSquareHeart className="h-3 w-3" aria-hidden="true" />
+                          Ask
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </>
       )}
 

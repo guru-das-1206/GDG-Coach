@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   getDocFromServer,
   limit,
   onSnapshot,
@@ -410,3 +411,18 @@ export async function leavePeerStudyRoom(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function deleteAllMyCounsellorRequests(uid: string): Promise<number> {
+  const q = query(collection(db, 'counsellorRequests'), where('uid', '==', uid));
+  const snap = await getDocs(q);
+  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+  return snap.size;
+}
+
+export async function deleteAllMyPathAudits(uid: string): Promise<number> {
+  const q = query(collection(db, 'pathAudits'), where('uid', '==', uid));
+  const snap = await getDocs(q);
+  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+  return snap.size;
+}
+

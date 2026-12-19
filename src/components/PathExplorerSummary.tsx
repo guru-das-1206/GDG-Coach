@@ -274,8 +274,8 @@ export function PathExplorerSummary({
               Complete the intake form below to map routes across all 7 career categories.
             </div>
           ) : (
-            <div className="mt-3 space-y-2">
-              {sortedPaths.slice(0, 7).map((p) => {
+            <div className="mt-3 max-h-[320px] space-y-2 overflow-y-auto pr-1">
+              {sortedPaths.map((p) => {
                 const isSelected = p.id === selectedPathId;
                 const isPinned = comparedIds.includes(p.id);
                 const barTone =

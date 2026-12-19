@@ -1,3 +1,5 @@
+import type { ConsentRecord } from './utils/privacyCompliance';
+
 export type AppMode =
   | 'coach'
   | 'explorer'
@@ -274,6 +276,7 @@ export interface StudentData {
   uid: string;
   displayName: string;
   notice_ok: boolean;
+  consent?: ConsentRecord | null;
   step: 'ask_role' | 'choose_path' | 'ask_skills' | 'coach_mode';
   role: string;
   skills: string;
@@ -291,6 +294,7 @@ export interface StudentData {
   activity: string[];
   last_visit: string | null;
   level_name: string | null;
+  readiness_division?: 'beginner' | 'intermediate' | 'exam_ready' | null;
   active_exam: ActiveExam | null;
   syllabi: SyllabusSubject[];
   subject_papers: Record<string, number>;

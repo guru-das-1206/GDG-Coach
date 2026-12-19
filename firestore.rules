@@ -297,7 +297,9 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'counsellorNote', 'updatedAt'])
         && incoming().status == 'reviewed';
 
-      allow delete: if isVerifiedUser() && isValidId(auditId) && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(auditId) && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
     }
 
     // =========================================================================

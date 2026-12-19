@@ -739,7 +739,7 @@ export const firebaseAiLogic = {
     profile: ExplorerProfileInput;
   }): Promise<{ paths: ExploredPath[]; model: string; date: string }> {
     const prompt =
-      `Build 6 realistic, legal career/exam/study paths for this student.\n` +
+      `Build 10 to 14 diverse, realistic, legal career/exam/study/apprenticeship/freelance/abroad paths for this student so they see ALL open doors, not just 6 or 7. Cover every one of the 7 categories.\n` +
       `Student name: ${wrapStudentData(payload.studentName, 80)}\n` +
       `Qualification: ${wrapStudentData(payload.profile.qualification, 200)}\n` +
       `Interests: ${wrapStudentData(payload.profile.interests, 300)}\n` +

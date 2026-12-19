@@ -5,6 +5,8 @@ import type { AppMode, HelpRequest, QuizQuestion, StudentData } from './types';
 import { api, ApiError } from './services/api';
 import {
   createCounsellorRequestInFirestore,
+  deleteAllMyCounsellorRequests,
+  deleteAllMyPathAudits,
   deleteStudentProfileFromFirestore,
   leavePeerStudyRoom,
   saveStudentProfileToFirestore,
@@ -15,6 +17,7 @@ import { createBlankStudent, createDemoStudent } from './data/seedData';
 import { createHighSchoolStarterStudent } from './data/zeroQuotaHub';
 import { buildFallbackRoadmapData } from './utils/skillGapRoadmap';
 import { computeEvidenceReadiness, computeReadinessScore, getLevelForScore, getStreakDays } from './utils/readiness';
+import { classifyReadinessDivision, getDivisionMeta } from './utils/readinessDivision';
 import { getTodayIsoDate, shouldShowMicroGoalPopup } from './utils/microGoal';
 import { evaluateBadges } from './utils/badges';
 import { clearLocalProfile, loadLocalProfile, saveLocalProfile } from './utils/localFirstStore';
@@ -36,6 +39,14 @@ import { NotesFlashcardStudioView } from './components/NotesFlashcardStudioView'
 import { DailyMicroGoalBar, MicroGoalModal } from './components/MicroGoalModal';
 import { ApiRateLimitBanner } from './components/ApiRateLimitBanner';
 import { SuccessConfetti } from './components/SuccessConfetti';
+import { PrivacyAndTermsModal, type LegalTab } from './components/PrivacyAndTermsModal';
+import {
+  buildStudentDataExport,
+  isConsentComplete,
+  PRIVACY_NOTICE_VERSION,
+  type AgeBracket,
+  type ConsentRecord,
+} from './utils/privacyCompliance';
 import {
   Award,
   BarChart3,
@@ -47,6 +58,7 @@ import {
   ChevronUp,
   Cloud,
   Compass,
+  Download,
   FileText,
   Flame,
   HelpCircle,
@@ -174,6 +186,14 @@ export default function App() {
   const [microGoalModalOpen, setMicroGoalModalOpen] = useState(false);
   const [confettiBurstKey, setConfettiBurstKey] = useState(0);
   const microGoalPromptedUidRef = useRef<string | null>(null);
+
+  // DPDP Privacy, Age Gate, Guardian Consent & Terms modal state
+  const [legalModalTab, setLegalModalTab] = useState<LegalTab | null>(null);
+  const [gateAgeBracket, setGateAgeBracket] = useState<AgeBracket | null>(null);
+  const [gateGuardianOk, setGateGuardianOk] = useState(false);
+  const [gatePrivacyOk, setGatePrivacyOk] = useState(false);
+  const [gateTermsOk, setGateTermsOk] = useState(false);
+  const [gateError, setGateError] = useState('');
 
   // Toast notification
   const [toast, setToast] = useState<string | null>(null);
@@ -577,7 +597,7 @@ export default function App() {
     }
   }, [student, updateStudent, triggerConfetti, notify]);
 
-  const handleLoadDemo = useCallback(() => {
+  const handleLoadDemo = useCallback((consentOverride?: ConsentRecord) => {
     if (!student) return;
     const preferredName = firebaseUser
       ? resolveSignedInDisplayName(student.displayName, firebaseUser.displayName, firebaseUser.email)
@@ -585,6 +605,9 @@ export default function App() {
         ? student.displayName
         : undefined;
     const demo = createDemoStudent(student.uid, preferredName);
+    if (consentOverride ?? student.consent) {
+      demo.consent = consentOverride ?? student.consent;
+    }
     skipNextSaveRef.current = true;
     suppressBadgeToastRef.current = true;
     setStudent(demo);
@@ -595,7 +618,7 @@ export default function App() {
     notify('Loaded college sample roadmap (Junior Data Analyst with 7 paths & trends).');
   }, [student, firebaseUser, notify]);
 
-  const handleLoadHighSchoolDemo = useCallback(() => {
+  const handleLoadHighSchoolDemo = useCallback((consentOverride?: ConsentRecord) => {
     if (!student) return;
     const preferredName = firebaseUser
       ? resolveSignedInDisplayName(student.displayName, firebaseUser.displayName, firebaseUser.email)
@@ -603,6 +626,9 @@ export default function App() {
         ? student.displayName
         : undefined;
     const hs = createHighSchoolStarterStudent(student.uid, preferredName);
+    if (consentOverride ?? student.consent) {
+      hs.consent = consentOverride ?? student.consent;
+    }
     skipNextSaveRef.current = true;
     suppressBadgeToastRef.current = true;
     setStudent(hs);
@@ -622,6 +648,9 @@ export default function App() {
         : 'Student';
     const fresh = createBlankStudent(student.uid, preferredName);
     fresh.notice_ok = true;
+    if (student.consent) {
+      fresh.consent = student.consent;
+    }
     skipNextSaveRef.current = true;
     suppressBadgeToastRef.current = true;
     setStudent(fresh);
@@ -633,13 +662,37 @@ export default function App() {
     notify('Started a fresh student profile.');
   }, [student, firebaseUser, notify]);
 
+  const handleExportMyData = useCallback(() => {
+    if (!student) return;
+    try {
+      const payload = buildStudentDataExport(student);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeName = (student.displayName || 'student').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'student';
+      a.href = url;
+      a.download = `madam-shama-data-${safeName}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Downloaded a portable JSON copy of your saved data.');
+    } catch {
+      notify('Could not export your data right now. Please try again.');
+    }
+  }, [student, notify]);
+
   const handleDeleteAllData = useCallback(async () => {
     if (!student) return;
     try {
       await api.deleteProfile(student.uid);
       if (firebaseUser) {
-        await deleteStudentProfileFromFirestore(firebaseUser.uid);
-        await leavePeerStudyRoom(firebaseUser.uid).catch(() => {});
+        await Promise.allSettled([
+          deleteStudentProfileFromFirestore(firebaseUser.uid),
+          deleteAllMyCounsellorRequests(firebaseUser.uid),
+          deleteAllMyPathAudits(firebaseUser.uid),
+          leavePeerStudyRoom(firebaseUser.uid),
+        ]);
       }
     } catch {
       // Ignore if not saved yet
@@ -647,11 +700,17 @@ export default function App() {
     clearLocalProfile(student.uid);
     const fresh = createBlankStudent(student.uid, firebaseUser?.displayName || 'Student');
     suppressBadgeToastRef.current = true;
+    setGateAgeBracket(null);
+    setGateGuardianOk(false);
+    setGatePrivacyOk(false);
+    setGateTermsOk(false);
+    setGateError('');
     setStudent(fresh);
     setConfirmDelete(false);
     setSettingsOpen(false);
+    setLegalModalTab(null);
     setMode('coach');
-    notify('Your saved profile data has been deleted.');
+    notify('Consent withdrawn and all saved profile data, requests, audits & local cache erased.');
   }, [student, firebaseUser, notify]);
 
   const handleSelectGoal = useCallback(
@@ -793,60 +852,234 @@ export default function App() {
     );
   }
 
-  // First-visit honest privacy & limits gate
+  // First-visit honest privacy, age & minor/guardian consent gate (DPDP-aligned)
   if (!student.notice_ok) {
+    const consentReady = isConsentComplete({
+      privacyAccepted: gatePrivacyOk,
+      termsAccepted: gateTermsOk,
+      ageBracket: gateAgeBracket,
+      guardianConfirmed: gateGuardianOk,
+    });
+
+    const buildConsentRecord = (): ConsentRecord => ({
+      version: PRIVACY_NOTICE_VERSION,
+      privacy_accepted: true,
+      terms_accepted: true,
+      age_bracket: gateAgeBracket || 'adult_18_plus',
+      guardian_consent_confirmed: gateAgeBracket === 'minor_under_18' ? gateGuardianOk : false,
+      accepted_at: new Date().toISOString(),
+    });
+
+    const requireConsentOrWarn = (): boolean => {
+      if (!consentReady) {
+        setGateError(
+          gateAgeBracket === 'minor_under_18' && !gateGuardianOk
+            ? 'Please ask a parent or legal guardian to confirm consent before continuing.'
+            : 'Please select your age group and accept the Privacy Notice and Terms to continue.'
+        );
+        return false;
+      }
+      setGateError('');
+      return true;
+    };
+
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-4 py-10">
         <div className="w-full max-w-2xl rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
           <div className="flex items-center gap-2 text-xs font-medium text-teal-700">
-            <ShieldCheck className="h-4 w-4" />
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             Before you begin
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-            Madam Shama — Career & Exam Coach
+            Madam Shama — Career &amp; Exam Coach
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-slate-600">
             Explore realistic career paths, check your verified skill readiness, practise timed mock exams and voice
             interviews, and connect with human career counsellors when you need real judgement.
           </p>
 
-          <div className="mt-6 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700">
+          <div className="mt-5 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-700">
             <div>
               <strong className="text-slate-900">Honest AI limits:</strong> Madam Shama uses Google Gemini with optional
-              Google Search grounding to suggest options and point you to official portals. She cannot guarantee jobs,
-              exam ranks, or unverified salary/placement figures—always confirm eligibility and deadlines on official sites.
+              Google Search grounding. She cannot guarantee jobs, exam ranks, or salaries—always confirm eligibility and
+              deadlines on official portals.
             </div>
             <div>
-              <strong className="text-slate-900">Privacy & control:</strong> Your study progress and counsellor requests
-              are stored for this workspace so you can pick up where you left off. You can delete your saved profile at
-              any time from the sidebar Account menu.
+              <strong className="text-slate-900">Privacy &amp; sensitive data:</strong> Never enter Aadhaar, PAN, phone
+              numbers, bank details, or home addresses into AI chat. You can export or erase all saved data anytime.
             </div>
-            <div>
-              <strong className="text-slate-900">Human oversight:</strong> Use &ldquo;Talk to a counsellor&rdquo; inside
-              Path Explorer or the top bar whenever you want a real mentor to review your options.
+            <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('privacy')}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Read Privacy Notice (DPDP)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('terms')}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Read Terms &amp; Disclaimers
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('rights')}
+                className="font-medium text-teal-700 hover:underline"
+              >
+                Grievance Contact
+              </button>
             </div>
           </div>
+
+          {/* Age Band & Minor / Guardian Consent */}
+          <fieldset className="mt-5 space-y-3 rounded-lg border border-slate-200 p-4">
+            <legend className="px-1 text-xs font-semibold text-slate-900">Age check &amp; consent</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                aria-pressed={gateAgeBracket === 'adult_18_plus'}
+                onClick={() => {
+                  setGateAgeBracket('adult_18_plus');
+                  setGateGuardianOk(false);
+                  setGateError('');
+                }}
+                className={`rounded-lg border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                  gateAgeBracket === 'adult_18_plus'
+                    ? 'border-teal-700 bg-teal-50 text-teal-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                I am 18 years or older
+              </button>
+              <button
+                type="button"
+                aria-pressed={gateAgeBracket === 'minor_under_18'}
+                onClick={() => {
+                  setGateAgeBracket('minor_under_18');
+                  setGateError('');
+                }}
+                className={`rounded-lg border px-3.5 py-2.5 text-left text-xs font-medium transition-colors ${
+                  gateAgeBracket === 'minor_under_18'
+                    ? 'border-teal-700 bg-teal-50 text-teal-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                I am under 18 (e.g. Grades 9–12)
+              </button>
+            </div>
+
+            {gateAgeBracket === 'minor_under_18' && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                <input
+                  type="checkbox"
+                  checked={gateGuardianOk}
+                  onChange={(e) => {
+                    setGateGuardianOk(e.target.checked);
+                    setGateError('');
+                  }}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-amber-400 accent-teal-700"
+                />
+                <span>
+                  <strong>Parent / Legal Guardian Consent:</strong> My parent or legal guardian has reviewed the{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('privacy')}
+                    className="font-semibold text-teal-800 underline"
+                  >
+                    Privacy Notice
+                  </button>{' '}
+                  and consents to my using this educational tool (zero ads, no behavioural tracking).
+                </span>
+              </label>
+            )}
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={gatePrivacyOk}
+                onChange={(e) => {
+                  setGatePrivacyOk(e.target.checked);
+                  setGateError('');
+                }}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 accent-teal-700"
+              />
+              <span>
+                I acknowledge the{' '}
+                <button
+                  type="button"
+                  onClick={() => setLegalModalTab('privacy')}
+                  className="font-medium text-teal-700 underline"
+                >
+                  Privacy Notice (DPDP Act, 2023 aligned)
+                </button>{' '}
+                describing data storage and external Google Gemini AI processing.
+              </span>
+            </label>
+
+            <label className="flex cursor-pointer items-start gap-2.5 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={gateTermsOk}
+                onChange={(e) => {
+                  setGateTermsOk(e.target.checked);
+                  setGateError('');
+                }}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 accent-teal-700"
+              />
+              <span>
+                I accept the{' '}
+                <button
+                  type="button"
+                  onClick={() => setLegalModalTab('terms')}
+                  className="font-medium text-teal-700 underline"
+                >
+                  Terms &amp; AI Limits
+                </button>{' '}
+                and understand this tool gives educational guidance only (no guarantees).
+              </span>
+            </label>
+          </fieldset>
+
+          {gateError && (
+            <p role="alert" className="mt-3 text-xs font-medium text-rose-700">
+              {gateError}
+            </p>
+          )}
 
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={handleGoogleSignIn}
+              onClick={() => {
+                if (!requireConsentOrWarn()) return;
+                updateStudent((prev) => ({ ...prev, consent: buildConsentRecord() }));
+                void handleGoogleSignIn();
+              }}
               disabled={signingIn}
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+              className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-white transition-colors ${
+                consentReady ? 'bg-teal-700 hover:bg-teal-800' : 'bg-slate-400 hover:bg-slate-500'
+              } disabled:opacity-60`}
             >
               {signingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
               Sign in with Google
             </button>
             <button
               type="button"
-              onClick={() => updateStudent((prev) => ({ ...prev, notice_ok: true }))}
+              onClick={() => {
+                if (!requireConsentOrWarn()) return;
+                updateStudent((prev) => ({ ...prev, notice_ok: true, consent: buildConsentRecord() }));
+              }}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
             >
               Continue as guest
             </button>
             <button
               type="button"
-              onClick={handleLoadDemo}
+              onClick={() => {
+                if (!requireConsentOrWarn()) return;
+                handleLoadDemo(buildConsentRecord());
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50"
             >
               <Sparkles className="h-4 w-4 text-teal-700" />
@@ -854,19 +1087,30 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={handleLoadHighSchoolDemo}
+              onClick={() => {
+                if (!requireConsentOrWarn()) return;
+                handleLoadHighSchoolDemo(buildConsentRecord());
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-medium text-teal-800 hover:bg-teal-100"
             >
               High School starter (Grades 9–12)
             </button>
           </div>
         </div>
+
+        {legalModalTab && (
+          <PrivacyAndTermsModal
+            initialTab={legalModalTab}
+            onClose={() => setLegalModalTab(null)}
+          />
+        )}
       </div>
     );
   }
 
   const readinessScore = computeReadinessScore(student).total;
   const levelName = getLevelForScore(readinessScore);
+  const divisionMeta = getDivisionMeta(classifyReadinessDivision(student).activeId);
   const streak = getStreakDays(student.activity);
   const badgeSummary = evaluateBadges(student);
 
@@ -914,8 +1158,10 @@ export default function App() {
           />
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-          <span>{levelName}</span>
-          <span className="font-mono-num">
+          <span className="truncate font-medium text-slate-700" title={`${divisionMeta.label} · ${levelName}`}>
+            {divisionMeta.shortLabel}
+          </span>
+          <span className="font-mono-num shrink-0">
             {streak}d streak
           </span>
         </div>
@@ -1065,14 +1311,14 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={handleLoadHighSchoolDemo}
+                onClick={() => handleLoadHighSchoolDemo()}
                 className="w-full rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-left font-medium text-teal-800 hover:bg-teal-100"
               >
                 Load High School starter (Grades 9–12)
               </button>
               <button
                 type="button"
-                onClick={handleLoadDemo}
+                onClick={() => handleLoadDemo()}
                 className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
               >
                 Load college demo profile
@@ -1083,6 +1329,22 @@ export default function App() {
                 className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
               >
                 Start fresh profile
+              </button>
+              <button
+                type="button"
+                onClick={handleExportMyData}
+                className="flex w-full items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <Download className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+                Export my data (JSON)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('privacy')}
+                className="flex w-full items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left font-medium text-slate-700 hover:bg-slate-100"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-teal-700" aria-hidden="true" />
+                Privacy, Terms &amp; Grievance
               </button>
 
               {!confirmDelete ? (
@@ -1196,8 +1458,8 @@ export default function App() {
               googleDisplayName={firebaseUser?.displayName || ''}
               onUpdateStudent={updateStudent}
               onNavigate={navigateTo}
-              onLoadDemo={handleLoadDemo}
-              onLoadHighSchoolDemo={handleLoadHighSchoolDemo}
+              onLoadDemo={() => handleLoadDemo()}
+              onLoadHighSchoolDemo={() => handleLoadHighSchoolDemo()}
               replyLanguage={replyLanguage}
               readAloud={readAloud}
             />
@@ -1339,6 +1601,36 @@ export default function App() {
             />
           )}
         </main>
+
+        {/* Quiet DPDP & Legal Transparency Footer */}
+        <footer className="border-t border-slate-200 bg-white/70 px-4 py-3 text-[11px] text-slate-500 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2">
+            <span>Educational guidance only — no job, rank, or salary guarantees. Never share Aadhaar, PAN, or bank details in chat.</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('privacy')}
+                className="hover:text-teal-700 hover:underline"
+              >
+                Privacy (DPDP)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('terms')}
+                className="hover:text-teal-700 hover:underline"
+              >
+                Terms &amp; Limits
+              </button>
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('rights')}
+                className="hover:text-teal-700 hover:underline"
+              >
+                Grievance &amp; Data Rights
+              </button>
+            </div>
+          </div>
+        </footer>
       </div>
 
       {/* Quick Talk to a Counsellor Modal */}
@@ -1466,6 +1758,20 @@ export default function App() {
 
       {/* Success Confetti Celebration Overlay */}
       <SuccessConfetti burstKey={confettiBurstKey} />
+
+      {/* Privacy Notice (DPDP), Terms & Grievance Contact Modal */}
+      {legalModalTab && (
+        <PrivacyAndTermsModal
+          initialTab={legalModalTab}
+          onClose={() => setLegalModalTab(null)}
+          onExportData={handleExportMyData}
+          onRequestDelete={() => {
+            setLegalModalTab(null);
+            setSettingsOpen(true);
+            setConfirmDelete(true);
+          }}
+        />
+      )}
 
       {/* Non-blocking toast banner */}
       {toast && (

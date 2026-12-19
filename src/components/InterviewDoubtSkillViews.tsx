@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppMode, GroundingSource, StudentData } from '../types';
 import { api, ApiError, fileToPayload } from '../services/api';
 import { formatRelativeReaction, getWeakTopics, sanitizeExternalUrl } from '../utils/readiness';
@@ -11,7 +11,16 @@ import {
   type OfflineSkillProject,
 } from '../data/zeroQuotaHub';
 import { FormattedText, ReadAloudButton, speakBrowserText, VoiceMicButton } from './VoiceControls';
-import { BookOpenCheck, CheckCircle2, ExternalLink, Loader2, Play, Send, Upload, Wrench } from 'lucide-react';
+import { InterviewTimerBar } from './InterviewTimerBar';
+import {
+  computeResponseTimingSummary,
+  formatInterviewClock,
+  formatPacingNote,
+  INTERVIEW_DURATION_PRESETS,
+  INTERVIEW_THINK_PRESETS,
+  type TimerPhase,
+} from '../utils/interviewTimer';
+import { BookOpenCheck, CheckCircle2, Clock, ExternalLink, Loader2, Play, Send, Upload, Wrench } from 'lucide-react';
 
 const MADAM_SHAMA_IMG = '/src/assets/images/madam_shama_portrait_1795615325937.jpg';
 const INTERVIEWER_IMG = '/src/assets/images/interviewer_portrait_1795615338900.jpg';
@@ -38,17 +47,40 @@ interface InterviewEntry {
   mistakes: string[];
   better_answer: string;
   mentor_tip: string;
+  elapsedSeconds: number;
+  limitSeconds: number;
 }
 
 export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNotify, readAloud = true }: BaseProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ message: string; guidance?: string } | null>(null);
   const [answer, setAnswer] = useState('');
+
+  // Per-question timer settings (shared by Guided Decks & Live AI Room)
+  const [limitSeconds, setLimitSeconds] = useState<number>(90);
+  const [thinkSeconds, setThinkSeconds] = useState<number>(15);
+  const [autoSubmitOnExpiry, setAutoSubmitOnExpiry] = useState<boolean>(true);
+  const [timerPhase, setTimerPhase] = useState<TimerPhase>('answering');
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(90);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [timerPaused, setTimerPaused] = useState<boolean>(false);
+  const autoSubmittedKeyRef = useRef<string | null>(null);
+
   const [offlineDeck, setOfflineDeck] = useState<{
     deck: OfflineInterviewDeck;
     index: number;
     answerText: string;
-    feedback: Array<{ q: string; a: string; score: number; matched: string[]; missed: string[]; model: string; tip: string }>;
+    feedback: Array<{
+      q: string;
+      a: string;
+      score: number;
+      matched: string[];
+      missed: string[];
+      model: string;
+      tip: string;
+      elapsedSeconds: number;
+      limitSeconds: number;
+    }>;
     done: boolean;
   } | null>(null);
   const [session, setSession] = useState<{
@@ -61,6 +93,59 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
     reactionNote?: string;
   } | null>(null);
 
+  const activeQuestionKey =
+    offlineDeck && !offlineDeck.done
+      ? `offline:${offlineDeck.deck.id}:${offlineDeck.index}`
+      : session && !session.report && !session.paused
+        ? `live:${session.log.length}:${session.currentQuestion.slice(0, 40)}`
+        : null;
+
+  const isTimerFrozen = !activeQuestionKey || loading || timerPaused || Boolean(session?.paused);
+
+  // Reset per-question timer whenever a new question starts
+  useEffect(() => {
+    if (!activeQuestionKey) return;
+    autoSubmittedKeyRef.current = null;
+    setTimerPaused(false);
+    setElapsedSeconds(0);
+    if (limitSeconds > 0 && thinkSeconds > 0) {
+      setTimerPhase('thinking');
+      setRemainingSeconds(thinkSeconds);
+    } else {
+      setTimerPhase('answering');
+      setRemainingSeconds(limitSeconds);
+    }
+  }, [activeQuestionKey, limitSeconds, thinkSeconds]);
+
+  // 1-second tick loop (cleanly pauses during mentor lessons, loading, or manual Pause)
+  useEffect(() => {
+    if (isTimerFrozen) return;
+    const id = window.setInterval(() => {
+      if (limitSeconds <= 0) {
+        setElapsedSeconds((prev) => prev + 1);
+        return;
+      }
+      setRemainingSeconds((prev) => {
+        if (timerPhase === 'thinking') {
+          if (prev <= 1) {
+            setTimerPhase('answering');
+            return limitSeconds;
+          }
+          return prev - 1;
+        }
+        setElapsedSeconds((el) => el + 1);
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isTimerFrozen, limitSeconds, timerPhase]);
+
+  const handleSkipThink = useCallback(() => {
+    if (timerPhase !== 'thinking') return;
+    setTimerPhase('answering');
+    setRemainingSeconds(limitSeconds);
+  }, [timerPhase, limitSeconds]);
+
   const startOfflineDeck = (deck: OfflineInterviewDeck) => {
     setError(null);
     setSession(null);
@@ -69,49 +154,67 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
     onNotify(`Started zero-quota interview practice: ${deck.label}.`);
   };
 
-  const submitOfflineAnswer = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!offlineDeck || !offlineDeck.answerText.trim()) return;
-    const item = offlineDeck.deck.questions[offlineDeck.index];
-    const ans = offlineDeck.answerText.trim();
-    const lower = ans.toLowerCase();
-    const matched: string[] = [];
-    const missed: string[] = [];
-    for (const kp of item.keyPoints) {
-      const tokens = kp
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length >= 4);
-      const hit = tokens.some((t) => lower.includes(t));
-      if (hit) matched.push(kp);
-      else missed.push(kp);
-    }
-    const wordBonus = ans.split(/\s+/).length >= 18 ? 2 : ans.split(/\s+/).length >= 10 ? 1 : 0;
-    const keyScore = item.keyPoints.length > 0 ? Math.round((matched.length / item.keyPoints.length) * 8) : 5;
-    const score = Math.max(2, Math.min(10, keyScore + wordBonus));
-    const today = new Date().toISOString().slice(0, 10);
-    onUpdateStudent((u) => ({
-      ...u,
-      interview_scores: [...u.interview_scores, score].slice(-100),
-      activity: u.activity.includes(today) ? u.activity : [...u.activity, today],
-    }));
+  const submitOfflineAnswer = useCallback(
+    (e?: React.FormEvent, reason?: 'timeout') => {
+      if (e) e.preventDefault();
+      if (!offlineDeck || offlineDeck.done) return;
+      const ans = offlineDeck.answerText.trim();
+      if (!ans) return;
+      const item = offlineDeck.deck.questions[offlineDeck.index];
+      const lower = ans.toLowerCase();
+      const matched: string[] = [];
+      const missed: string[] = [];
+      for (const kp of item.keyPoints) {
+        const tokens = kp
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .split(/\s+/)
+          .filter((w) => w.length >= 4);
+        const hit = tokens.some((t) => lower.includes(t));
+        if (hit) matched.push(kp);
+        else missed.push(kp);
+      }
+      const wordBonus = ans.split(/\s+/).length >= 18 ? 2 : ans.split(/\s+/).length >= 10 ? 1 : 0;
+      const keyScore = item.keyPoints.length > 0 ? Math.round((matched.length / item.keyPoints.length) * 8) : 5;
+      const score = Math.max(2, Math.min(10, keyScore + wordBonus));
+      const today = new Date().toISOString().slice(0, 10);
+      onUpdateStudent((u) => ({
+        ...u,
+        interview_scores: [...u.interview_scores, score].slice(-100),
+        activity: u.activity.includes(today) ? u.activity : [...u.activity, today],
+      }));
 
-    const nextFeedback = [
-      ...offlineDeck.feedback,
-      { q: item.question, a: ans, score, matched, missed, model: item.modelAnswer, tip: item.coachTip },
-    ];
-    const nextIdx = offlineDeck.index + 1;
-    const done = nextIdx >= offlineDeck.deck.questions.length;
-    if (done) {
-      const avgPct = Math.round((nextFeedback.reduce((s, f) => s + f.score, 0) / nextFeedback.length) * 10);
-      onUpdateStudent((u) => ({ ...u, interview_runs: [...u.interview_runs, avgPct].slice(-20) }));
-      onNotify(`Guided interview complete (avg ${(avgPct / 10).toFixed(1)}/10 · 0 AI quota).`);
-    } else if (readAloud) {
-      speakBrowserText(offlineDeck.deck.questions[nextIdx].question);
-    }
-    setOfflineDeck({ ...offlineDeck, index: nextIdx, answerText: '', feedback: nextFeedback, done });
-  };
+      const recordedElapsed = limitSeconds > 0 ? Math.max(elapsedSeconds, reason === 'timeout' ? limitSeconds : 0) : elapsedSeconds;
+      const nextFeedback = [
+        ...offlineDeck.feedback,
+        {
+          q: item.question,
+          a: ans,
+          score,
+          matched,
+          missed,
+          model: item.modelAnswer,
+          tip: item.coachTip,
+          elapsedSeconds: recordedElapsed,
+          limitSeconds,
+        },
+      ];
+      const nextIdx = offlineDeck.index + 1;
+      const done = nextIdx >= offlineDeck.deck.questions.length;
+      if (reason === 'timeout') {
+        onNotify('Time ended — your answer was auto-submitted so you keep practicing real pacing.');
+      }
+      if (done) {
+        const avgPct = Math.round((nextFeedback.reduce((s, f) => s + f.score, 0) / nextFeedback.length) * 10);
+        onUpdateStudent((u) => ({ ...u, interview_runs: [...u.interview_runs, avgPct].slice(-20) }));
+        onNotify(`Guided interview complete (avg ${(avgPct / 10).toFixed(1)}/10 · 0 AI quota).`);
+      } else if (readAloud) {
+        speakBrowserText(offlineDeck.deck.questions[nextIdx].question);
+      }
+      setOfflineDeck({ ...offlineDeck, index: nextIdx, answerText: '', feedback: nextFeedback, done });
+    },
+    [offlineDeck, limitSeconds, elapsedSeconds, onUpdateStudent, onNotify, readAloud]
+  );
 
   const startInterview = async () => {
     if (!student.role) {
@@ -181,91 +284,143 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
     }
   };
 
-  const submitAnswer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!session || !answer.trim() || loading) return;
-    const ansText = answer.trim();
-    setAnswer('');
-    setLoading(true);
-    setError(null);
-
-    const round = session.log.length % 2 === 0 ? 'HR / behavioural' : 'subject / technical';
-    const nextRound = round.startsWith('HR') ? 'subject / technical' : 'HR / behavioural';
-
-    try {
-      const res = await api.interviewTurn({
-        uid: student.uid,
-        role: student.role,
-        round,
-        nextRound,
-        question: session.currentQuestion,
-        answer: ansText,
-        needLesson: session.strikes >= 1,
-      });
-
-      const ev = res.evaluation;
-      const sc = Math.max(0, Math.min(10, Number(ev.score) || 0));
-      const entry: InterviewEntry = {
-        q: session.currentQuestion,
-        a: ansText,
-        score: sc,
-        verdict: ev.verdict || 'okay',
-        reaction: ev.reaction || '',
-        mistakes: Array.isArray(ev.mistakes) ? ev.mistakes : [],
-        better_answer: ev.better_answer || '',
-        mentor_tip: ev.mentor_tip || '',
-      };
-
-      const nextLog = [...session.log, entry];
-      const isWeak = sc < 4;
-      const nextStrikes = isWeak ? session.strikes + 1 : 0;
-      const nextWeakTotal = session.weakTotal + (isWeak ? 1 : 0);
-      const today = new Date().toISOString().slice(0, 10);
-
-      onUpdateStudent((u) => ({
-        ...u,
-        interview_scores: [...u.interview_scores, sc].slice(-100),
-        activity: u.activity.includes(today) ? u.activity : [...u.activity, today],
-      }));
-
-      if (nextWeakTotal >= 4) {
-        setSession({ ...session, log: nextLog, strikes: nextStrikes, weakTotal: nextWeakTotal });
-        await finalizeInterview(nextLog, true);
-        return;
-      }
-      if (nextLog.length >= IV_TOTAL) {
-        setSession({ ...session, log: nextLog, strikes: nextStrikes, weakTotal: nextWeakTotal });
-        await finalizeInterview(nextLog, false);
-        return;
+  const submitAnswer = useCallback(
+    async (e?: React.FormEvent, reason?: 'timeout') => {
+      if (e) e.preventDefault();
+      if (!session || !answer.trim() || loading) return;
+      const ansText = answer.trim();
+      const recordedElapsed = limitSeconds > 0 ? Math.max(elapsedSeconds, reason === 'timeout' ? limitSeconds : 0) : elapsedSeconds;
+      setAnswer('');
+      setLoading(true);
+      setError(null);
+      if (reason === 'timeout') {
+        onNotify('Time ended — your answer was auto-submitted to keep realistic pacing.');
       }
 
-      const nextQ = ev.next_question || 'Tell me about a difficult problem you solved and how you verified your solution.';
-      if (nextStrikes >= 2 && res.lesson) {
-        setSession({
-          ...session,
-          log: nextLog,
-          strikes: nextStrikes,
-          weakTotal: nextWeakTotal,
-          currentQuestion: nextQ,
-          paused: res.lesson,
+      const round = session.log.length % 2 === 0 ? 'HR / behavioural' : 'subject / technical';
+      const nextRound = round.startsWith('HR') ? 'subject / technical' : 'HR / behavioural';
+
+      try {
+        const res = await api.interviewTurn({
+          uid: student.uid,
+          role: student.role,
+          round,
+          nextRound,
+          question: session.currentQuestion,
+          answer: ansText,
+          needLesson: session.strikes >= 1,
         });
-      } else {
-        setSession({
-          ...session,
-          log: nextLog,
-          strikes: nextStrikes,
-          weakTotal: nextWeakTotal,
-          currentQuestion: nextQ,
-          paused: null,
-        });
-        if (readAloud) speakBrowserText(nextQ);
+
+        const ev = res.evaluation;
+        const sc = Math.max(0, Math.min(10, Number(ev.score) || 0));
+        const entry: InterviewEntry = {
+          q: session.currentQuestion,
+          a: ansText,
+          score: sc,
+          verdict: ev.verdict || 'okay',
+          reaction: ev.reaction || '',
+          mistakes: Array.isArray(ev.mistakes) ? ev.mistakes : [],
+          better_answer: ev.better_answer || '',
+          mentor_tip: ev.mentor_tip || '',
+          elapsedSeconds: recordedElapsed,
+          limitSeconds,
+        };
+
+        const nextLog = [...session.log, entry];
+        const isWeak = sc < 4;
+        const nextStrikes = isWeak ? session.strikes + 1 : 0;
+        const nextWeakTotal = session.weakTotal + (isWeak ? 1 : 0);
+        const today = new Date().toISOString().slice(0, 10);
+
+        onUpdateStudent((u) => ({
+          ...u,
+          interview_scores: [...u.interview_scores, sc].slice(-100),
+          activity: u.activity.includes(today) ? u.activity : [...u.activity, today],
+        }));
+
+        if (nextWeakTotal >= 4) {
+          setSession({ ...session, log: nextLog, strikes: nextStrikes, weakTotal: nextWeakTotal });
+          await finalizeInterview(nextLog, true);
+          return;
+        }
+        if (nextLog.length >= IV_TOTAL) {
+          setSession({ ...session, log: nextLog, strikes: nextStrikes, weakTotal: nextWeakTotal });
+          await finalizeInterview(nextLog, false);
+          return;
+        }
+
+        const nextQ = ev.next_question || 'Tell me about a difficult problem you solved and how you verified your solution.';
+        if (nextStrikes >= 2 && res.lesson) {
+          setSession({
+            ...session,
+            log: nextLog,
+            strikes: nextStrikes,
+            weakTotal: nextWeakTotal,
+            currentQuestion: nextQ,
+            paused: res.lesson,
+          });
+        } else {
+          setSession({
+            ...session,
+            log: nextLog,
+            strikes: nextStrikes,
+            weakTotal: nextWeakTotal,
+            currentQuestion: nextQ,
+            paused: null,
+          });
+          if (readAloud) speakBrowserText(nextQ);
+        }
+      } catch (err) {
+        setError(err instanceof ApiError ? { message: err.message, guidance: err.guidance } : { message: 'Could not evaluate answer.' });
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(err instanceof ApiError ? { message: err.message, guidance: err.guidance } : { message: 'Could not evaluate answer.' });
-    } finally {
-      setLoading(false);
+    },
+    [session, answer, loading, limitSeconds, elapsedSeconds, student.uid, student.role, onUpdateStudent, onNotify, readAloud]
+  );
+
+  // Auto-submit once per question when speaking time reaches 00:00 and the student has typed/spoken an answer
+  useEffect(() => {
+    if (
+      !autoSubmitOnExpiry ||
+      !activeQuestionKey ||
+      limitSeconds <= 0 ||
+      timerPhase !== 'answering' ||
+      remainingSeconds > 0 ||
+      isTimerFrozen ||
+      autoSubmittedKeyRef.current === activeQuestionKey
+    ) {
+      return;
     }
-  };
+    if (offlineDeck && !offlineDeck.done && offlineDeck.answerText.trim()) {
+      autoSubmittedKeyRef.current = activeQuestionKey;
+      submitOfflineAnswer(undefined, 'timeout');
+    } else if (session && !session.report && !session.paused && answer.trim()) {
+      autoSubmittedKeyRef.current = activeQuestionKey;
+      void submitAnswer(undefined, 'timeout');
+    }
+  }, [
+    autoSubmitOnExpiry,
+    activeQuestionKey,
+    limitSeconds,
+    timerPhase,
+    remainingSeconds,
+    isTimerFrozen,
+    offlineDeck,
+    session,
+    answer,
+    submitOfflineAnswer,
+    submitAnswer,
+  ]);
+
+  const offlineTimingSummary = useMemo(
+    () => computeResponseTimingSummary(offlineDeck?.feedback || []),
+    [offlineDeck?.feedback]
+  );
+  const liveTimingSummary = useMemo(
+    () => computeResponseTimingSummary(session?.log || []),
+    [session?.log]
+  );
 
   return (
     <div className="space-y-6">
@@ -315,6 +470,85 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
 
       {!session && !offlineDeck && (
         <div className="space-y-5">
+          {/* Per-Question Practice Timer Setup */}
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <Clock className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  Per-question practice timer
+                </div>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Applies to every question and answer in both Guided Practice Decks and the Live AI Interview Room.
+                </p>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={autoSubmitOnExpiry}
+                  onChange={(e) => setAutoSubmitOnExpiry(e.target.checked)}
+                  disabled={limitSeconds <= 0}
+                  className="accent-teal-700"
+                />
+                Auto-submit answer when time ends
+              </label>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_auto]">
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-slate-500">Time per answer</div>
+                <div
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1"
+                  role="group"
+                  aria-label="Time per answer"
+                >
+                  {INTERVIEW_DURATION_PRESETS.map((preset) => (
+                    <button
+                      key={preset.seconds}
+                      type="button"
+                      aria-pressed={limitSeconds === preset.seconds}
+                      title={preset.hint}
+                      onClick={() => setLimitSeconds(preset.seconds)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                        limitSeconds === preset.seconds
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-slate-500">Think time before answer</div>
+                <div
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-1"
+                  role="group"
+                  aria-label="Think time before answering"
+                >
+                  {INTERVIEW_THINK_PRESETS.map((preset) => (
+                    <button
+                      key={preset.seconds}
+                      type="button"
+                      disabled={limitSeconds <= 0}
+                      aria-pressed={thinkSeconds === preset.seconds && limitSeconds > 0}
+                      onClick={() => setThinkSeconds(preset.seconds)}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+                        thinkSeconds === preset.seconds && limitSeconds > 0
+                          ? 'bg-white text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Zero-Quota Guided Interview Decks (Always Available) */}
           <section className="rounded-xl border border-slate-200 bg-white p-6">
             <div className="text-xs font-medium text-teal-800">Always available · 3 practice rounds · 0 AI quota</div>
@@ -384,15 +618,15 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
       {/* Active Zero-Quota Guided Interview Deck */}
       {offlineDeck && !offlineDeck.done && (
         <div className="space-y-5">
-          <div className="flex items-center justify-between text-xs text-slate-600">
-            <span>
+          <div className="flex items-center justify-between gap-3 text-xs text-slate-600">
+            <span className="min-w-0">
               <strong className="text-slate-900">{offlineDeck.deck.label}</strong> · Question{' '}
               <strong className="font-mono-num text-slate-900">{offlineDeck.index + 1}</strong> of {offlineDeck.deck.questions.length} · 0 AI quota
             </span>
             <button
               type="button"
               onClick={() => setOfflineDeck(null)}
-              className="font-medium text-slate-600 hover:text-slate-900 hover:underline"
+              className="shrink-0 whitespace-nowrap font-medium text-slate-600 hover:text-slate-900 hover:underline"
             >
               Exit round
             </button>
@@ -400,11 +634,19 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
 
           {offlineDeck.feedback.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs">
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="font-semibold text-teal-800">Last turn self-check &amp; model answer</span>
-                <span className="font-mono-num text-sm font-semibold text-slate-900">
-                  {offlineDeck.feedback[offlineDeck.feedback.length - 1].score}/10
-                </span>
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono-num">
+                  <span className="text-sm font-semibold text-slate-900">
+                    {offlineDeck.feedback[offlineDeck.feedback.length - 1].score}/10
+                  </span>
+                  <span className="whitespace-nowrap text-xs font-normal text-slate-500">
+                    {formatPacingNote(
+                      offlineDeck.feedback[offlineDeck.feedback.length - 1].elapsedSeconds,
+                      offlineDeck.feedback[offlineDeck.feedback.length - 1].limitSeconds
+                    )}
+                  </span>
+                </div>
               </div>
               <p className="mt-2 text-slate-700">
                 <strong className="text-slate-900">Model framing: </strong>
@@ -417,7 +659,18 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
             </div>
           )}
 
-          <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+            <InterviewTimerBar
+              phase={timerPhase}
+              remainingSeconds={remainingSeconds}
+              limitSeconds={limitSeconds}
+              thinkSeconds={thinkSeconds}
+              elapsedSeconds={elapsedSeconds}
+              paused={timerPaused}
+              onTogglePause={() => setTimerPaused((p) => !p)}
+              onSkipThink={handleSkipThink}
+            />
+
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-medium text-slate-500">
@@ -479,12 +732,41 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
               Choose another deck
             </button>
           </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-100 pb-3 text-xs text-slate-600">
+            <span>
+              Avg answer: <strong className="font-mono-num text-slate-900">{formatInterviewClock(offlineTimingSummary.avgSeconds)}</strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>
+              Fastest: <strong className="font-mono-num text-slate-900">{formatInterviewClock(offlineTimingSummary.fastestSeconds)}</strong>
+            </span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>
+              Slowest: <strong className="font-mono-num text-slate-900">{formatInterviewClock(offlineTimingSummary.slowestSeconds)}</strong>
+            </span>
+            {offlineTimingSummary.onTimePct !== null && (
+              <>
+                <span aria-hidden="true" className="text-slate-300">·</span>
+                <span>
+                  On time:{' '}
+                  <strong className="font-mono-num text-teal-800">
+                    {offlineTimingSummary.onTimeCount}/{offlineTimingSummary.timedAnswers} ({offlineTimingSummary.onTimePct}%)
+                  </strong>
+                </span>
+              </>
+            )}
+          </div>
           <div className="space-y-3">
             {offlineDeck.feedback.map((f, i) => (
               <div key={i} className="rounded-lg border border-slate-200 p-4 text-xs">
-                <div className="flex items-baseline justify-between gap-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <strong className="text-sm text-slate-900">Q{i + 1}: {f.q}</strong>
-                  <span className="font-mono-num shrink-0 font-semibold text-teal-800">{f.score}/10</span>
+                  <span className="font-mono-num shrink-0 font-semibold text-teal-800">
+                    {f.score}/10
+                    <span className="ml-2 font-normal text-slate-500">
+                      {formatPacingNote(f.elapsedSeconds, f.limitSeconds)}
+                    </span>
+                  </span>
                 </div>
                 <p className="mt-1.5 text-slate-600"><strong className="text-slate-800">Your answer:</strong> {f.a}</p>
                 <p className="mt-1.5 text-slate-700"><strong className="text-slate-900">Model framing:</strong> {f.model}</p>
@@ -508,6 +790,32 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
             </button>
           </div>
           {session.reactionNote && <p className="text-sm font-medium text-teal-800">{session.reactionNote}</p>}
+          {liveTimingSummary.totalAnswers > 0 && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-slate-100 pb-3 text-xs text-slate-600">
+              <span>
+                Avg answer: <strong className="font-mono-num text-slate-900">{formatInterviewClock(liveTimingSummary.avgSeconds)}</strong>
+              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>
+                Fastest: <strong className="font-mono-num text-slate-900">{formatInterviewClock(liveTimingSummary.fastestSeconds)}</strong>
+              </span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span>
+                Slowest: <strong className="font-mono-num text-slate-900">{formatInterviewClock(liveTimingSummary.slowestSeconds)}</strong>
+              </span>
+              {liveTimingSummary.onTimePct !== null && (
+                <>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span>
+                    On time:{' '}
+                    <strong className="font-mono-num text-teal-800">
+                      {liveTimingSummary.onTimeCount}/{liveTimingSummary.timedAnswers} ({liveTimingSummary.onTimePct}%)
+                    </strong>
+                  </span>
+                </>
+              )}
+            </div>
+          )}
           <FormattedText text={session.report} />
         </section>
       )}
@@ -558,6 +866,12 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
                 <div className="font-mono-num mt-1 text-xl font-semibold text-slate-900">
                   {session.log[session.log.length - 1].score}/10 · {session.log[session.log.length - 1].verdict}
                 </div>
+                <div className="font-mono-num mt-1 text-xs text-slate-500">
+                  {formatPacingNote(
+                    session.log[session.log.length - 1].elapsedSeconds,
+                    session.log[session.log.length - 1].limitSeconds
+                  )}
+                </div>
                 <p className="mt-1 text-sm text-slate-700">{session.log[session.log.length - 1].reaction}</p>
               </div>
               <div className="border-t border-slate-100 pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-5">
@@ -578,7 +892,18 @@ export function VoiceInterviewView({ student, onUpdateStudent, onNavigate, onNot
             </div>
           )}
 
-          <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+            <InterviewTimerBar
+              phase={timerPhase}
+              remainingSeconds={remainingSeconds}
+              limitSeconds={limitSeconds}
+              thinkSeconds={thinkSeconds}
+              elapsedSeconds={elapsedSeconds}
+              paused={timerPaused}
+              onTogglePause={() => setTimerPaused((p) => !p)}
+              onSkipThink={handleSkipThink}
+            />
+
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-medium text-slate-500">Current question</div>

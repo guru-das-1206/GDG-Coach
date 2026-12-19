@@ -19,6 +19,8 @@ import {
   type OnDeviceAvailability,
 } from '../utils/hybridPreference';
 import { computeReadinessScore, getNextMission, sanitizeExternalUrl } from '../utils/readiness';
+import { detectSensitivePersonalData } from '../utils/privacyCompliance';
+import { HonestDiagnosticPanel } from './HonestDiagnosticPanel';
 import { FormattedText, ReadAloudButton, speakBrowserText, VoiceMicButton } from './VoiceControls';
 import {
   ArrowRight,
@@ -101,6 +103,7 @@ export function CoachView({
   const mission = getNextMission(student);
   const starters = useMemo(() => buildContextualStarters(student), [student]);
   const streamingClean = useMemo(() => parseCoachFollowUps(streamingText).body, [streamingText]);
+  const piiWarnings = useMemo(() => detectSensitivePersonalData(input), [input]);
   const activeStyleMeta = useMemo(
     () => COACH_ANSWER_STYLE_OPTIONS.find((s) => s.id === answerStyle) || COACH_ANSWER_STYLE_OPTIONS[0],
     [answerStyle]
@@ -347,6 +350,34 @@ export function CoachView({
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </section>
+
+      {/* 3 Readiness Divisions (Beginner / Intermediate / Exam Ready) + Honest Analysis */}
+      <HonestDiagnosticPanel
+        student={student}
+        compact
+        onChangeDivision={(div) =>
+          onUpdateStudent((prev) => ({ ...prev, readiness_division: div }))
+        }
+        onNavigate={onNavigate}
+        onSelectEasierPath={(path) => {
+          onUpdateStudent((prev) => {
+            const existing = prev.explorer?.paths || [];
+            const alreadyIn = existing.some((p) => p.title.toLowerCase() === path.title.toLowerCase());
+            const nextPaths = alreadyIn ? existing : [path, ...existing];
+            return {
+              ...prev,
+              explorer: {
+                paths: nextPaths,
+                date: prev.explorer?.date || new Date().toISOString().slice(0, 10),
+              },
+              selected_path_id: alreadyIn
+                ? existing.find((p) => p.title.toLowerCase() === path.title.toLowerCase())?.id
+                : path.id,
+            };
+          });
+          onNavigate('explorer');
+        }}
+      />
 
       {/* Main Conversation Workspace (Above the Fold) */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -632,6 +663,18 @@ export function CoachView({
               </button>
             )}
           </div>
+
+          {/* Real-time DPDP Sensitive Personal Data Safety Warning */}
+          {piiWarnings.length > 0 && (
+            <div
+              role="alert"
+              className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950"
+            >
+              <strong>Privacy check:</strong> This message appears to contain a{' '}
+              <strong>{piiWarnings.map((w) => w.label).join(', ')}</strong>. Please remove personal IDs, phone numbers,
+              or bank details before sending to AI.
+            </div>
+          )}
 
           {/* Quiet Secondary Preferences Row */}
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">

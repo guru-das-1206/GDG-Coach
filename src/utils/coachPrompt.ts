@@ -1,4 +1,6 @@
 import type { AppMode, StudentData } from '../types';
+import { OPEN_PATHS_CATALOG } from '../data/openPathsCatalog';
+import { buildFullHonestAnalysis } from './readinessDivision';
 import { getFirstName } from './studentIdentity';
 import { getWeakTopics, recentAverage } from './readiness';
 
@@ -123,21 +125,42 @@ export function buildPersonalizedCoachContext(
       : 'no interviews yet';
 
   const relevantNotes = options.question ? findRelevantLibrarySnippets(student, options.question, 2) : [];
+  const diagnostic = buildFullHonestAnalysis(student, OPEN_PATHS_CATALOG);
+  const strengthList = diagnostic.strengths.slice(0, 4).map((s) => s.topic).join(', ') || 'none verified yet';
+  const readyList = diagnostic.readyToGo.slice(0, 4).map((s) => s.topic).join(', ') || 'none verified yet';
+  const gapSolutions =
+    diagnostic.weaknesses.length > 0
+      ? diagnostic.weaknesses
+          .slice(0, 3)
+          .map((w) => `${w.topic}${w.score !== undefined ? ` (${w.score}%)` : ''}`)
+          .join(', ')
+      : 'none recorded yet';
 
   const parts = [
     firstName
       ? `Student name: ${effectiveName} (address them warmly by first name "${firstName}" — never use any other name).`
       : 'Student name: not provided (do not guess or invent a name).',
+    `Readiness Division: ${diagnostic.division.meta.label} (${diagnostic.division.source}). ${diagnostic.division.meta.coachToneInstruction}`,
     `Stage/Qualification: ${student.explorer_profile?.qualification || 'not specified'}.`,
     `Active goal: ${student.role || 'still exploring'}.`,
     `Skills & background: ${student.skills || student.explorer_profile?.skills || 'not shared yet'}.`,
     `Loaded syllabus (${student.syllabi.length}): ${syllabusSummary}.`,
-    `Weak topics to prioritize: ${weakTopics.join(', ') || 'none recorded yet'}.`,
+    `Strengths: ${strengthList}.`,
+    `Ready-to-go topics (>=75%): ${readyList}.`,
+    `Weak topics to prioritize: ${Array.from(new Set([...weakTopics, ...diagnostic.weaknesses.map((w) => w.topic)])).slice(0, 5).join(', ') || gapSolutions}.`,
+    diagnostic.easierPath
+      ? `Path fit check across all open paths: best-fit currently is "${diagnostic.easierPath.path.title}" (${diagnostic.easierPath.fitScore}% fit)${
+          diagnostic.easierPath.isCurrentTargetHarder
+            ? ` — realistically easier right now than their current target "${diagnostic.easierPath.currentTargetPath?.title}". Mention this honestly if career/exam choices come up.`
+            : '.'
+        }`
+      : '',
     currentWeek ? `Current study plan focus: Week ${currentWeek.week} — ${currentWeek.focus}.` : '',
     student.daily_micro_goal?.text && !student.daily_micro_goal.skipped
       ? `Today's micro-goal: ${student.daily_micro_goal.text} (${student.daily_micro_goal.completed ? 'completed' : 'in progress'}).`
       : '',
     `Performance: Quiz ${quizAvg}, Mock ${mockAvg}, Interview ${intAvg}.`,
+    `Mentoring rule: Be supportive, strong, and completely honest — never sugar-coat gaps, never guarantee exam ranks or jobs, and suggest concrete solutions + backup paths when helpful.`,
     relevantNotes.length > 0 ? `Relevant notes from student's Library:\n- ${relevantNotes.join('\n- ')}` : '',
   ].filter(Boolean);
 

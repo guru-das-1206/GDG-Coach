@@ -26,6 +26,7 @@ import {
   type ApiRateLimitState,
 } from '../utils/apiRetryPolicy';
 import { getLocalAiCache, setLocalAiCache } from '../utils/localFirstStore';
+import type { CoachRuntimeVars } from '../utils/coachPrompt';
 
 function resolveSafeApiBase(raw: string | undefined): string {
   const trimmed = (raw || '').trim();
@@ -485,6 +486,7 @@ export const api = {
     inferenceMode?: HybridInferencePreference;
     studentName?: string;
     answerStyle?: 'direct' | 'step_by_step' | 'quiz_me' | 'action_plan';
+    contextVars?: CoachRuntimeVars;
   }) =>
     aiCall<{ text: string; model: string; sources: GroundingSource[]; inferenceSource?: InferenceOrigin }>(
       '/api/ai/coach',
@@ -507,6 +509,7 @@ export const api = {
       inferenceMode?: HybridInferencePreference;
       studentName?: string;
       answerStyle?: 'direct' | 'step_by_step' | 'quiz_me' | 'action_plan';
+      contextVars?: CoachRuntimeVars;
     },
     onChunk: (accumulatedText: string, delta: string) => void,
     signal?: AbortSignal
@@ -521,7 +524,7 @@ export const api = {
         }
       ).then((res) => {
         if (res.text) onChunk(res.text, res.text);
-        return { ...res, inferenceSource: res.inferenceSource ?? 'in_cloud' };
+        return { ...res, inferenceSource: res.inferenceSource ?? ('server_api' as InferenceOrigin) };
       });
     }
 
@@ -536,12 +539,17 @@ export const api = {
           const fbErr = toApiErrorFromFirebaseAi(rawErr);
           if (fbErr.isFirebaseNotEnabled && !signal?.aborted) {
             try {
-              const fallback = await rawApiFetch<{ text: string; model: string; sources: GroundingSource[] }>(
-                '/api/ai/coach',
-                { method: 'POST', body: JSON.stringify(payload), signal }
-              );
+              const fallback = await rawApiFetch<{
+                text: string;
+                model: string;
+                sources: GroundingSource[];
+                inferenceSource?: InferenceOrigin;
+              }>('/api/ai/coach', { method: 'POST', body: JSON.stringify(payload), signal });
               if (fallback.text) onChunk(fallback.text, fallback.text);
-              return { ...fallback, inferenceSource: 'in_cloud' as InferenceOrigin };
+              return {
+                ...fallback,
+                inferenceSource: fallback.inferenceSource ?? ('server_api' as InferenceOrigin),
+              };
             } catch {
               throw fbErr;
             }

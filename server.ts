@@ -923,13 +923,21 @@ app.get('/api/ai/health', async (_req, res) => {
 
 app.post('/api/ai/coach', async (req, res) => {
   try {
-    const { message, history, context, useSearch, replyLanguage, studentName, answerStyle } = req.body || {};
-    const rawFirst = String(studentName || '')
+    const { message, history, context, useSearch, replyLanguage, studentName, answerStyle, contextVars } = req.body || {};
+    const vars =
+      contextVars && typeof contextVars === 'object'
+        ? (contextVars as Record<string, unknown>)
+        : null;
+    const rawFirst = String(vars?.USER_NAME || studentName || '')
       .replace(/\([^)]*\)/g, '')
       .trim()
       .split(/\s+/)[0] || '';
     const firstName =
       rawFirst.length >= 2 && !/^(student|guest|learner|google|rohan|ananya)$/i.test(rawFirst) ? rawFirst : '';
+
+    const varsLine = vars
+      ? `USER_NAME=${String(vars.USER_NAME || 'Student').slice(0, 60)} | READINESS_PCT=${Number(vars.READINESS_PCT) || 0}% | LEVEL=${String(vars.LEVEL || 'Beginner').slice(0, 40)} | STREAK=${Number(vars.STREAK) || 0}d | WEAK_TOPIC=${String(vars.WEAK_TOPIC || 'None recorded yet').slice(0, 80)} | ROUTING_MODE=Cloud · Gemini API`
+      : '';
 
     const styleMap: Record<string, string> = {
       direct:
@@ -953,6 +961,8 @@ app.post('/api/ai/coach', async (req, res) => {
           .join('\n')
       : '';
     const prompt =
+      'Persona lock: You are ALWAYS "Madam Shama". Never take your persona name from the student.\n' +
+      (varsLine ? `System context variables:\n${sd(varsLine, 500)}\n\n` : '') +
       `Student context:\n${sd(context || 'New student', 1600)}\n\n` +
       (histText ? `Recent conversation:\n${sd(histText, 2400)}\n\n` : '') +
       `Student's question:\n${sd(message, 1500)}\n\n` +
@@ -962,7 +972,7 @@ app.post('/api/ai/coach', async (req, res) => {
         : '- Do NOT invent a name for the student.\n') +
       '- After your answer, add a line containing exactly [[FOLLOW_UPS]] followed by 3 short, specific follow-up questions (one per line, prefixed with "- ", under 10 words each) that directly help this student take the next step.';
     const out = await callGemini({ prompt, useSearch: Boolean(useSearch), replyLanguage });
-    res.json(out);
+    res.json({ ...out, inferenceSource: 'server_api' });
   } catch (err) {
     sendAiError(res, err);
   }

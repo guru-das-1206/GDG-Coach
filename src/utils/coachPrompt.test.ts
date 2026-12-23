@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankStudent, createDemoStudent } from '../data/seedData';
 import {
+  buildCoachRuntimeVars,
   buildContextualStarters,
   buildPersonalizedCoachContext,
   findRelevantLibrarySnippets,
@@ -71,4 +72,26 @@ test('buildContextualStarters returns 4 focused starters tailored to student sta
   const demoStarters = buildContextualStarters(demo);
   assert.equal(demoStarters.length, 4);
   assert.ok(demoStarters.some((s) => /Junior Data Analyst/i.test(s.label) || /Junior Data Analyst/i.test(s.prompt)));
+});
+
+test('buildCoachRuntimeVars and buildPersonalizedCoachContext pass dynamic vars and lock persona as Madam Shama', () => {
+  const demo = createDemoStudent('u4', 'Madhushree Sarkar');
+  const vars = buildCoachRuntimeVars(demo, {
+    overrideName: 'Madhushree Sarkar',
+    routingMode: 'Cloud · Firebase AI Logic',
+  });
+  assert.equal(vars.USER_NAME, 'Madhushree');
+  assert.equal(typeof vars.READINESS_PCT, 'number');
+  assert.ok(vars.LEVEL.length > 0);
+  assert.equal(typeof vars.STREAK, 'number');
+  assert.ok(vars.WEAK_TOPIC.length > 0);
+  assert.equal(vars.ROUTING_MODE, 'Cloud · Firebase AI Logic');
+
+  const ctx = buildPersonalizedCoachContext(demo, {
+    overrideName: 'Madhushree Sarkar',
+    routingMode: 'Cloud · Firebase AI Logic',
+  });
+  assert.match(ctx, /Persona: You are ALWAYS "Madam Shama"/);
+  assert.match(ctx, /USER_NAME=Madhushree/);
+  assert.match(ctx, /ROUTING_MODE=Cloud · Firebase AI Logic/);
 });

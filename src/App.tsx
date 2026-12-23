@@ -22,7 +22,9 @@ import { getTodayIsoDate, shouldShowMicroGoalPopup } from './utils/microGoal';
 import { evaluateBadges } from './utils/badges';
 import { clearLocalProfile, loadLocalProfile, saveLocalProfile } from './utils/localFirstStore';
 import {
+  formatCleanGoalTagline,
   isSampleStudentName,
+  needsOneTimeNamePrompt,
   personalizeMessagesForStudent,
   resolveSignedInDisplayName,
 } from './utils/studentIdentity';
@@ -235,8 +237,16 @@ export default function App() {
   const saveTimer = useRef<number | null>(null);
   const hydratedRef = useRef(false);
   const skipNextSaveRef = useRef(false);
+  const activeAuthKeyRef = useRef<string | null>(null);
   const seenBadgesRef = useRef<{ uid: string; ids: Set<string> } | null>(null);
   const suppressBadgeToastRef = useRef(true);
+
+  // One-time missing-name prompt (when signed-in Firebase user has no displayName and no custom saved name)
+  const [namePromptOpen, setNamePromptOpen] = useState(false);
+  const [namePromptValue, setNamePromptValue] = useState('');
+  const [namePromptError, setNamePromptError] = useState('');
+  const namePromptCheckedRef = useRef<Set<string>>(new Set());
+  const missingNameUidRef = useRef<string | null>(null);
 
   const triggerConfetti = useCallback(() => {
     setConfettiBurstKey((k) => k + 1);
@@ -271,8 +281,32 @@ export default function App() {
     const autostart = params.get('autostart') === '1';
     const today = new Date().toISOString().slice(0, 10);
 
+    const nextAuthKey = firebaseUser ? `fb:${firebaseUser.uid}` : 'guest';
+    if (activeAuthKeyRef.current !== null && activeAuthKeyRef.current !== nextAuthKey) {
+      // Strictly clear previous user's in-memory records before hydrating the next identity
+      if (saveTimer.current) {
+        window.clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      hydratedRef.current = false;
+      skipNextSaveRef.current = true;
+      suppressBadgeToastRef.current = true;
+      seenBadgesRef.current = null;
+      setStudent(null);
+      setMyRequests([]);
+      setCloudSynced(false);
+      setNamePromptOpen(false);
+      setHydrating(true);
+    }
+    activeAuthKeyRef.current = nextAuthKey;
+
     if (firebaseUser) {
       const healProfileForGoogleUser = (profile: StudentData): { data: StudentData; healed: boolean } => {
+        if (needsOneTimeNamePrompt(profile.displayName, firebaseUser.displayName)) {
+          missingNameUidRef.current = firebaseUser.uid;
+        } else if (missingNameUidRef.current === firebaseUser.uid) {
+          missingNameUidRef.current = null;
+        }
         const resolvedName = resolveSignedInDisplayName(
           profile.displayName,
           firebaseUser.displayName,
@@ -292,8 +326,10 @@ export default function App() {
         };
       };
 
-      // Local-first immediate hydration before Firestore snapshot arrives
-      const localCached = loadLocalProfile(firebaseUser.uid);
+      // Local-first immediate hydration strictly scoped to this Firebase uid
+      const rawLocalCached = loadLocalProfile(firebaseUser.uid);
+      const localCached =
+        rawLocalCached && rawLocalCached.uid === firebaseUser.uid ? rawLocalCached : null;
       if (localCached) {
         skipNextSaveRef.current = true;
         suppressBadgeToastRef.current = true;
@@ -446,9 +482,12 @@ export default function App() {
     };
   }, [authReady, firebaseUser]);
 
-  // Local-first immediate persistence + debounced background sync to Firestore & server API
+  // Local-first immediate persistence + debounced background sync strictly scoped to active identity
   useEffect(() => {
     if (!hydratedRef.current || !student) return;
+    if (firebaseUser && student.uid !== firebaseUser.uid) return;
+    if (!firebaseUser && student.uid !== getOrCreateUid()) return;
+
     saveLocalProfile(student.uid, student);
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false;
@@ -456,18 +495,49 @@ export default function App() {
     }
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     const snapshot = student;
+    const expectedFbUid = firebaseUser?.uid || null;
     saveTimer.current = window.setTimeout(() => {
-      api.saveProfile(snapshot.uid, snapshot).catch(() => {});
-      if (firebaseUser && snapshot.uid === firebaseUser.uid) {
-        saveStudentProfileToFirestore(firebaseUser.uid, snapshot)
+      if (expectedFbUid) {
+        if (snapshot.uid !== expectedFbUid) return;
+        api.saveProfile(snapshot.uid, snapshot).catch(() => {});
+        saveStudentProfileToFirestore(expectedFbUid, snapshot)
           .then(() => setCloudSynced(true))
           .catch(() => {});
+      } else {
+        api.saveProfile(snapshot.uid, snapshot).catch(() => {});
       }
     }, 650);
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
   }, [student, firebaseUser]);
+
+  // Ask signed-in users once for their name when Firebase displayName is missing and no custom name is saved
+  useEffect(() => {
+    if (!firebaseUser || hydrating || !student || !student.notice_ok) return;
+    if (student.uid !== firebaseUser.uid) return;
+    const flagKey = `madam_shama_name_prompted_v1:${firebaseUser.uid}`;
+    if (namePromptCheckedRef.current.has(firebaseUser.uid)) return;
+    try {
+      if (window.localStorage.getItem(flagKey) === '1') {
+        namePromptCheckedRef.current.add(firebaseUser.uid);
+        return;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    if (
+      missingNameUidRef.current === firebaseUser.uid ||
+      needsOneTimeNamePrompt(student.displayName, firebaseUser.displayName)
+    ) {
+      namePromptCheckedRef.current.add(firebaseUser.uid);
+      setNamePromptValue(isSampleStudentName(student.displayName) ? '' : student.displayName);
+      setNamePromptError('');
+      setNamePromptOpen(true);
+    } else {
+      namePromptCheckedRef.current.add(firebaseUser.uid);
+    }
+  }, [firebaseUser, hydrating, student]);
 
   const handleGoogleSignIn = useCallback(async () => {
     setSigningIn(true);
@@ -1188,7 +1258,7 @@ export default function App() {
       <div className="border-b border-slate-200 px-4 py-3.5">
         <div className="flex items-baseline justify-between gap-2">
           <span className="truncate text-xs font-medium text-slate-900">
-            {student.role || 'No goal selected yet'}
+            {formatCleanGoalTagline(student.role, student.explorer_profile?.qualification) || 'No goal selected yet'}
           </span>
           <span className="font-mono-num shrink-0 text-xs font-semibold text-teal-700">
             {readinessScore}%
@@ -1262,36 +1332,62 @@ export default function App() {
       {/* Collapsible Account & Firebase Cloud Sync footer */}
       <div className="border-t border-slate-200 px-3 py-2.5">
         {firebaseUser ? (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-slate-900">
-                {firebaseUser.displayName || student.displayName}
+          <div className="mb-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <div className="flex items-center gap-2.5">
+              {firebaseUser.photoURL ? (
+                <img
+                  src={firebaseUser.photoURL}
+                  alt={firebaseUser.displayName || student.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200"
+                />
+              ) : (
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-xs font-semibold text-white">
+                  {(firebaseUser.displayName || student.displayName || firebaseUser.email || 'S')
+                    .trim()
+                    .charAt(0)
+                    .toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-semibold text-slate-900">
+                  {firebaseUser.displayName || student.displayName}
+                </div>
+                {firebaseUser.email && (
+                  <div className="truncate text-[10px] text-slate-500" title={firebaseUser.email}>
+                    {firebaseUser.email}
+                  </div>
+                )}
               </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-1.5">
               <div className="flex items-center gap-1 text-[10px] text-teal-700">
                 <Cloud className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>{cloudSynced ? 'Firestore synced' : 'Syncing…'}</span>
               </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <LogOut className="h-3 w-3" aria-hidden="true" />
+                Sign out
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              aria-label="Sign out"
-              title="Sign out"
-              className="rounded-md p-1.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={handleGoogleSignIn}
-            disabled={signingIn}
-            className="mb-2 flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
-          >
-            {signingIn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5 text-teal-700" />}
-            Sign in with Google
-          </button>
+          <div className="mb-2 space-y-1.5">
+            <div className="px-1 text-[10px] text-slate-500">Guest mode · Saved on this device</div>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={signingIn}
+              className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {signingIn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5 text-teal-700" />}
+              Sign in with Google
+            </button>
+          </div>
         )}
 
         <button
@@ -1824,6 +1920,83 @@ export default function App() {
             setConfirmDelete(true);
           }}
         />
+      )}
+
+      {/* One-time name prompt when signed-in account has no display name */}
+      {namePromptOpen && firebaseUser && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="one-time-name-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 id="one-time-name-title" className="text-base font-semibold text-slate-900">
+              What should Madam Shama call you?
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              Your sign-in account didn&apos;t include a display name. Enter it once and it will be saved privately under
+              your account.
+            </p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = namePromptValue.replace(/\s+/g, ' ').trim().slice(0, 60);
+                if (cleaned.length < 2) {
+                  setNamePromptError('Please enter at least 2 letters.');
+                  return;
+                }
+                try {
+                  window.localStorage.setItem(`madam_shama_name_prompted_v1:${firebaseUser.uid}`, '1');
+                } catch {
+                  // Ignore storage errors
+                }
+                updateStudent((prev) => {
+                  const msgFix = personalizeMessagesForStudent(prev.messages || [], cleaned);
+                  return { ...prev, displayName: cleaned, messages: msgFix.messages };
+                });
+                setNamePromptOpen(false);
+                notify(`Saved your name as ${cleaned}.`);
+              }}
+              className="mt-4 space-y-3"
+            >
+              <input
+                type="text"
+                autoFocus
+                value={namePromptValue}
+                onChange={(e) => {
+                  setNamePromptValue(e.target.value);
+                  if (namePromptError) setNamePromptError('');
+                }}
+                placeholder="Your first name or full name"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
+              />
+              {namePromptError && <p className="text-xs text-rose-600">{namePromptError}</p>}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.localStorage.setItem(`madam_shama_name_prompted_v1:${firebaseUser.uid}`, '1');
+                    } catch {
+                      // Ignore storage errors
+                    }
+                    setNamePromptOpen(false);
+                  }}
+                  className="rounded-lg px-3 py-2 text-xs font-medium text-slate-500 hover:bg-slate-100"
+                >
+                  Skip for now
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+                >
+                  Save name
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Non-blocking toast banner */}

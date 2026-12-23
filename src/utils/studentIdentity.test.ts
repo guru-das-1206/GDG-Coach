@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   deriveNameFromEmail,
+  formatCleanGoalTagline,
   getFirstName,
   isDirectStudentQuestion,
   isSampleStudentName,
+  needsOneTimeNamePrompt,
   personalizeMessagesForStudent,
   resolveSignedInDisplayName,
 } from './studentIdentity';
@@ -88,4 +90,21 @@ test('isDirectStudentQuestion prevents real doubts from being hijacked as career
   assert.equal(isDirectStudentQuestion('JEE Main'), false);
   assert.equal(isDirectStudentQuestion('B.Tech CSE Software Developer'), false);
   assert.equal(isDirectStudentQuestion('Class 12 PCM Boards'), false);
+});
+
+test('needsOneTimeNamePrompt asks only when both Firebase displayName and profile name are missing/generic', () => {
+  assert.equal(needsOneTimeNamePrompt('', ''), true);
+  assert.equal(needsOneTimeNamePrompt('Student', null), true);
+  assert.equal(needsOneTimeNamePrompt('Rohan', ''), true);
+  assert.equal(needsOneTimeNamePrompt('Madhushree', ''), false);
+  assert.equal(needsOneTimeNamePrompt('', 'Madhushree Sarkar'), false);
+});
+
+test('formatCleanGoalTagline summarizes raw conversational onboarding text cleanly', () => {
+  assert.equal(
+    formatCleanGoalTagline('hello myself a 2nd year B.Tech student from CSC help me to explore the parts'),
+    '2nd Year B.Tech CSE · Exploring tech career paths'
+  );
+  assert.equal(formatCleanGoalTagline('GATE CS 2026'), 'GATE CS 2026');
+  assert.equal(formatCleanGoalTagline('', 'Class 12 PCM'), 'Class 12 PCM');
 });

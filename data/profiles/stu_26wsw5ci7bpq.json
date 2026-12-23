@@ -1,0 +1,91 @@
+{
+  "uid": "stu_26wsw5ci7bpq",
+  "displayName": "Madhushree",
+  "notice_ok": true,
+  "step": "coach_mode",
+  "role": "hello myself a 2nd year B.Tech student from CSC help me to explore the parts",
+  "skills": "",
+  "situation": "",
+  "roadmap_data": null,
+  "topics": [],
+  "exam_duration": 60,
+  "interview_scores": [],
+  "interview_runs": [],
+  "quiz_scores": [],
+  "mock_scores": [],
+  "topic_stats": {},
+  "skill_projects_completed": 0,
+  "done": {},
+  "activity": [
+    "2026-12-22"
+  ],
+  "last_visit": "2026-12-22",
+  "level_name": "Beginner",
+  "micro_goals_completed": 0,
+  "unlocked_badges": [],
+  "badge_unlock_dates": {},
+  "active_exam": null,
+  "syllabi": [],
+  "subject_papers": {},
+  "passes": {
+    "week": "",
+    "used": 0
+  },
+  "past_goals": [],
+  "assessment": null,
+  "skill_checks": [],
+  "explorer_profile": {
+    "qualification": "",
+    "interests": "",
+    "skills": "",
+    "location": "",
+    "budget": "Low",
+    "timeAvailable": "Full-time for 3-6 months",
+    "constraints": ""
+  },
+  "explorer": null,
+  "library": [],
+  "messages": [
+    {
+      "id": "m1",
+      "role": "assistant",
+      "content": "Welcome, Madhushree! Here is your honest starter plan:\n\n1. Strengthen core DSA and SQL fundamentals\n2. Build one small project every 2 weeks\n* Compare realistic campus & off-campus tracks\n\n## Weekly Rhythm\nKeep daily practice to 45 focused minutes.",
+      "inferenceSource": "server_api"
+    },
+    {
+      "id": "m2",
+      "role": "user",
+      "content": "Which track fits best first?"
+    },
+    {
+      "id": "m3",
+      "role": "assistant",
+      "content": "1. Start with Software Engineering fundamentals\n2. Add Data & SQL analytics as your parallel option",
+      "inferenceSource": "in_cloud"
+    }
+  ],
+  "consent": {
+    "version": "2026-12-v1",
+    "privacy_accepted": true,
+    "terms_accepted": true,
+    "age_bracket": "adult_18_plus",
+    "guardian_consent_confirmed": false,
+    "accepted_at": "2026-12-22T17:27:13.183Z"
+  },
+  "readiness_history": [
+    {
+      "date": "2026-12-22",
+      "score": 0,
+      "verifiedScore": null,
+      "label": "Start"
+    }
+  ],
+  "updatedAt": "2026-12-22T17:28:21.946Z",
+  "daily_micro_goal": {
+    "date": "2026-12-22",
+    "text": "",
+    "minutes": 10,
+    "completed": false,
+    "skipped": true
+  }
+}

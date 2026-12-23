@@ -39,7 +39,12 @@ import {
 import { getHybridPreference, ON_DEVICE_TEXT_CHAR_LIMIT } from '../utils/hybridPreference';
 import { cleanTranscriptOutput, normalizeAudioMimeType, parseMarketInsightsMarkdown } from '../utils/marketInsights';
 
-import { FOLLOW_UPS_MARKER, getAnswerStyleInstruction, type CoachAnswerStyle } from '../utils/coachPrompt';
+import {
+  FOLLOW_UPS_MARKER,
+  getAnswerStyleInstruction,
+  type CoachAnswerStyle,
+  type CoachRuntimeVars,
+} from '../utils/coachPrompt';
 import { getFirstName } from '../utils/studentIdentity';
 
 // Primary free-tier Gemini models via Firebase AI Logic (GoogleAIBackend),
@@ -628,9 +633,13 @@ export const firebaseAiLogic = {
     inferenceMode?: HybridInferencePreference;
     studentName?: string;
     answerStyle?: CoachAnswerStyle;
+    contextVars?: CoachRuntimeVars;
   }): Promise<{ text: string; model: string; sources: GroundingSource[]; inferenceSource: InferenceOrigin }> {
-    const firstName = getFirstName(payload.studentName);
+    const firstName = getFirstName(payload.contextVars?.USER_NAME || payload.studentName);
     const styleInstruction = getAnswerStyleInstruction(payload.answerStyle);
+    const varsLine = payload.contextVars
+      ? `USER_NAME=${payload.contextVars.USER_NAME} | READINESS_PCT=${payload.contextVars.READINESS_PCT}% | LEVEL=${payload.contextVars.LEVEL} | STREAK=${payload.contextVars.STREAK}d | WEAK_TOPIC=${payload.contextVars.WEAK_TOPIC} | ROUTING_MODE=${payload.contextVars.ROUTING_MODE}\n`
+      : '';
     const histText = Array.isArray(payload.history)
       ? payload.history
           .slice(-8)
@@ -638,6 +647,8 @@ export const firebaseAiLogic = {
           .join('\n')
       : '';
     const prompt =
+      `Persona lock: You are ALWAYS "Madam Shama". Never take your persona name from the student.\n` +
+      (varsLine ? `System context variables:\n${wrapStudentData(varsLine, 500)}\n\n` : '') +
       `Student context:\n${wrapStudentData(payload.context || 'New student', 1600)}\n\n` +
       (histText ? `Recent conversation:\n${wrapStudentData(histText, 2400)}\n\n` : '') +
       `Student's question: ${wrapStudentData(payload.message, 1500)}\n\n` +
@@ -666,12 +677,16 @@ export const firebaseAiLogic = {
       inferenceMode?: HybridInferencePreference;
       studentName?: string;
       answerStyle?: CoachAnswerStyle;
+      contextVars?: CoachRuntimeVars;
     },
     onChunk: (accumulatedText: string, delta: string) => void,
     signal?: AbortSignal
   ): Promise<{ text: string; model: string; sources: GroundingSource[]; inferenceSource: InferenceOrigin }> {
-    const firstName = getFirstName(payload.studentName);
+    const firstName = getFirstName(payload.contextVars?.USER_NAME || payload.studentName);
     const styleInstruction = getAnswerStyleInstruction(payload.answerStyle);
+    const varsLine = payload.contextVars
+      ? `USER_NAME=${payload.contextVars.USER_NAME} | READINESS_PCT=${payload.contextVars.READINESS_PCT}% | LEVEL=${payload.contextVars.LEVEL} | STREAK=${payload.contextVars.STREAK}d | WEAK_TOPIC=${payload.contextVars.WEAK_TOPIC} | ROUTING_MODE=${payload.contextVars.ROUTING_MODE}\n`
+      : '';
     const histText = Array.isArray(payload.history)
       ? payload.history
           .slice(-8)
@@ -679,6 +694,8 @@ export const firebaseAiLogic = {
           .join('\n')
       : '';
     const prompt =
+      `Persona lock: You are ALWAYS "Madam Shama". Never take your persona name from the student.\n` +
+      (varsLine ? `System context variables:\n${wrapStudentData(varsLine, 500)}\n\n` : '') +
       `Student context:\n${wrapStudentData(payload.context || 'New student', 1600)}\n\n` +
       (histText ? `Recent conversation:\n${wrapStudentData(histText, 2400)}\n\n` : '') +
       `Student's question: ${wrapStudentData(payload.message, 1500)}\n\n` +

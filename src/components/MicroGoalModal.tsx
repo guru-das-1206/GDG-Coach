@@ -141,10 +141,10 @@ export function MicroGoalModal({ open, student, initialGoal, onSave, onSkip, onC
                     setMinutes(s.minutes);
                     setError('');
                   }}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50/40"
+                  className="flex w-full items-start justify-between gap-2.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:border-teal-300 hover:bg-teal-50/40"
                 >
-                  <span className="line-clamp-1 font-medium text-slate-800">{s.text}</span>
-                  <span className="font-mono-num shrink-0 text-[11px] text-slate-500">{s.minutes}m</span>
+                  <span className="min-w-0 flex-1 font-medium leading-snug text-slate-800">{s.text}</span>
+                  <span className="font-mono-num shrink-0 pt-0.5 text-[11px] text-slate-500">{s.minutes}m</span>
                 </button>
               ))}
             </div>

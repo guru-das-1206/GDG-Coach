@@ -23,7 +23,7 @@ export interface GroundingSource {
 }
 
 export type HybridInferencePreference = 'prefer_on_device' | 'only_on_device' | 'only_in_cloud';
-export type InferenceOrigin = 'on_device' | 'in_cloud';
+export type InferenceOrigin = 'on_device' | 'in_cloud' | 'server_api';
 
 export interface RoadmapGap {
   skill: string;

@@ -1,0 +1,56 @@
+{
+  "uid": "stu_pmiy75xl5830",
+  "displayName": "Student",
+  "notice_ok": false,
+  "step": "ask_role",
+  "role": "",
+  "skills": "",
+  "situation": "",
+  "roadmap_data": null,
+  "topics": [],
+  "exam_duration": 60,
+  "interview_scores": [],
+  "interview_runs": [],
+  "quiz_scores": [],
+  "mock_scores": [],
+  "topic_stats": {},
+  "skill_projects_completed": 0,
+  "done": {},
+  "activity": [
+    "2026-12-22"
+  ],
+  "last_visit": "2026-12-22",
+  "level_name": null,
+  "micro_goals_completed": 0,
+  "unlocked_badges": [],
+  "badge_unlock_dates": {},
+  "active_exam": null,
+  "syllabi": [],
+  "subject_papers": {},
+  "passes": {
+    "week": "",
+    "used": 0
+  },
+  "past_goals": [],
+  "assessment": null,
+  "skill_checks": [],
+  "explorer_profile": {
+    "qualification": "",
+    "interests": "",
+    "skills": "",
+    "location": "",
+    "budget": "Low",
+    "timeAvailable": "Full-time for 3-6 months",
+    "constraints": ""
+  },
+  "explorer": null,
+  "library": [],
+  "messages": [
+    {
+      "id": "welcome-1",
+      "role": "assistant",
+      "content": "Welcome! I am Madam Shama, your career and exam coach. Ask me any subject doubt, study question, or share your target exam/goal below—or open **Path Explorer** to discover routes tailored to you."
+    }
+  ],
+  "updatedAt": "2026-12-22T17:25:08.227Z"
+}

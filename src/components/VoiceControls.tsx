@@ -485,18 +485,25 @@ export function ReadAloudButton({ text, lang = 'en-IN' }: { text: string; lang?:
   );
 }
 
-// Safe lightweight Markdown-like prose renderer (bold + bullet lists + paragraphs, zero raw HTML injection)
+// Safe lightweight Markdown-like prose renderer (bold + numbered/bullet lists + headings + paragraphs, zero raw HTML injection)
 export function FormattedText({ text, className = '' }: { text: string; className?: string }) {
   const lines = String(text || '').split('\n');
 
   const renderInline = (line: string) => {
-    const tokens = line.split(/(\*\*[^*]+\*\*)/g);
+    const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
     return tokens.map((tok, i) => {
       if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
         return (
           <strong key={i} className="font-semibold text-slate-900">
             {tok.slice(2, -2)}
           </strong>
+        );
+      }
+      if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+        return (
+          <code key={i} className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[12px] text-slate-800">
+            {tok.slice(1, -1)}
+          </code>
         );
       }
       return <React.Fragment key={i}>{tok}</React.Fragment>;
@@ -508,19 +515,39 @@ export function FormattedText({ text, className = '' }: { text: string; classNam
       {lines.map((rawLine, idx) => {
         const trimmed = rawLine.trim();
         if (!trimmed) return null;
-        if (trimmed.startsWith('- ') || trimmed.startsWith('• ')) {
+
+        const numberedMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
+        if (numberedMatch) {
           return (
-            <div key={idx} className="flex gap-2 pl-1">
-              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" aria-hidden="true" />
-              <span>{renderInline(trimmed.slice(2))}</span>
+            <div key={idx} className="flex items-start gap-2.5 pl-1">
+              <span className="font-mono-num shrink-0 font-semibold text-teal-800">{numberedMatch[1]}.</span>
+              <span className="min-w-0 flex-1">{renderInline(numberedMatch[2])}</span>
             </div>
           );
         }
+
+        const bulletMatch = trimmed.match(/^[-•*]\s+(.+)$/);
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{renderInline(bulletMatch[1])}</span>
+            </div>
+          );
+        }
+
         if (trimmed.startsWith('### ')) {
           return (
             <h4 key={idx} className="pt-2 text-sm font-semibold text-slate-900">
-              {trimmed.slice(4)}
+              {renderInline(trimmed.slice(4))}
             </h4>
+          );
+        }
+        if (trimmed.startsWith('## ')) {
+          return (
+            <h3 key={idx} className="pt-2 text-[15px] font-semibold text-slate-900">
+              {renderInline(trimmed.slice(3))}
+            </h3>
           );
         }
         return <p key={idx}>{renderInline(trimmed)}</p>;

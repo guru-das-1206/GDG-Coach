@@ -1,10 +1,40 @@
 import type { AppMode, StudentData } from '../types';
 import { OPEN_PATHS_CATALOG } from '../data/openPathsCatalog';
 import { buildFullHonestAnalysis } from './readinessDivision';
-import { getFirstName } from './studentIdentity';
-import { getWeakTopics, recentAverage } from './readiness';
+import { getFirstName, formatCleanGoalTagline } from './studentIdentity';
+import { computeReadinessScore, getStreakDays, getWeakTopics, recentAverage } from './readiness';
 
 export type CoachAnswerStyle = 'direct' | 'step_by_step' | 'quiz_me' | 'action_plan';
+
+export interface CoachRuntimeVars {
+  USER_NAME: string;
+  READINESS_PCT: number;
+  LEVEL: string;
+  STREAK: number;
+  WEAK_TOPIC: string;
+  ROUTING_MODE: string;
+}
+
+export function buildCoachRuntimeVars(
+  student: StudentData,
+  options: { overrideName?: string; routingMode?: string } = {}
+): CoachRuntimeVars {
+  const effectiveName = (options.overrideName || student.displayName || '').trim();
+  const firstName = getFirstName(effectiveName);
+  const readiness = computeReadinessScore(student);
+  const diagnostic = buildFullHonestAnalysis(student, OPEN_PATHS_CATALOG);
+  const weakTopics = getWeakTopics(student);
+  const streak = getStreakDays(student.activity);
+
+  return {
+    USER_NAME: firstName || 'Student',
+    READINESS_PCT: readiness.total,
+    LEVEL: diagnostic.division.meta.label,
+    STREAK: streak,
+    WEAK_TOPIC: weakTopics[0] || diagnostic.weaknesses[0]?.topic || 'None recorded yet',
+    ROUTING_MODE: options.routingMode || 'Cloud · Firebase AI Logic',
+  };
+}
 
 export const COACH_ANSWER_STYLE_OPTIONS: Array<{
   id: CoachAnswerStyle;
@@ -99,11 +129,17 @@ export function findRelevantLibrarySnippets(
  */
 export function buildPersonalizedCoachContext(
   student: StudentData,
-  options: { overrideName?: string; question?: string } = {}
+  options: { overrideName?: string; question?: string; routingMode?: string } = {}
 ): string {
   const effectiveName = (options.overrideName || student.displayName || '').trim();
   const firstName = getFirstName(effectiveName);
   const weakTopics = getWeakTopics(student);
+  const vars = buildCoachRuntimeVars(student, {
+    overrideName: effectiveName,
+    routingMode: options.routingMode,
+  });
+  const cleanTagline = formatCleanGoalTagline(student.role, student.explorer_profile?.qualification);
+
   const syllabusSummary =
     student.syllabi.length > 0
       ? student.syllabi
@@ -137,12 +173,14 @@ export function buildPersonalizedCoachContext(
       : 'none recorded yet';
 
   const parts = [
+    'Persona: You are ALWAYS "Madam Shama", a warm, honest Indian career and exam coach. Never adopt the student\'s name as your own persona name.',
+    `SYSTEM CONTEXT VARIABLES: USER_NAME=${vars.USER_NAME} | READINESS_PCT=${vars.READINESS_PCT}% | LEVEL=${vars.LEVEL} | STREAK=${vars.STREAK}d | WEAK_TOPIC=${vars.WEAK_TOPIC} | ROUTING_MODE=${vars.ROUTING_MODE}`,
     firstName
       ? `Student name: ${effectiveName} (address them warmly by first name "${firstName}" — never use any other name).`
       : 'Student name: not provided (do not guess or invent a name).',
     `Readiness Division: ${diagnostic.division.meta.label} (${diagnostic.division.source}). ${diagnostic.division.meta.coachToneInstruction}`,
     `Stage/Qualification: ${student.explorer_profile?.qualification || 'not specified'}.`,
-    `Active goal: ${student.role || 'still exploring'}.`,
+    `Active goal: ${cleanTagline || student.role || 'still exploring'}.`,
     `Skills & background: ${student.skills || student.explorer_profile?.skills || 'not shared yet'}.`,
     `Loaded syllabus (${student.syllabi.length}): ${syllabusSummary}.`,
     `Strengths: ${strengthList}.`,
@@ -255,14 +293,16 @@ export function buildContextualStarters(
   }
 
   if (student.role) {
+    const cleanGoal = formatCleanGoalTagline(student.role, student.explorer_profile?.qualification) || student.role;
+    const shortGoal = cleanGoal.length > 34 ? `${cleanGoal.slice(0, 31).trimEnd()}…` : cleanGoal;
     starters.push({
-      label: `Next step for ${student.role.slice(0, 26)}${student.role.length > 26 ? '…' : ''}`,
-      prompt: `Given my current progress toward ${student.role}, what are the top 3 concrete actions I should complete this week?`,
+      label: `Next step for ${shortGoal}`,
+      prompt: `Given my current progress toward ${cleanGoal}, what are the top 3 concrete actions I should complete this week?`,
       style: 'action_plan',
     });
     starters.push({
       label: 'Test my memory with a quick quiz',
-      prompt: `Quiz me on the most important foundational concept for ${student.role} right now.`,
+      prompt: `Quiz me on the most important foundational concept for ${cleanGoal} right now.`,
       style: 'quiz_me',
     });
   } else {

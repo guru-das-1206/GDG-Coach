@@ -4,13 +4,19 @@ import { api, ApiError } from '../services/api';
 import { MODE_GUIDE } from '../data/seedData';
 import { buildFallbackRoadmapData } from '../utils/skillGapRoadmap';
 import {
+  buildCoachRuntimeVars,
   buildContextualStarters,
   buildPersonalizedCoachContext,
   COACH_ANSWER_STYLE_OPTIONS,
   parseCoachFollowUps,
   suggestCoachAction,
 } from '../utils/coachPrompt';
-import { getFirstName, isDirectStudentQuestion, resolveSignedInDisplayName } from '../utils/studentIdentity';
+import {
+  formatCleanGoalTagline,
+  getFirstName,
+  isDirectStudentQuestion,
+  resolveSignedInDisplayName,
+} from '../utils/studentIdentity';
 import {
   detectOnDeviceModelStatus,
   getHybridPreference,
@@ -78,7 +84,12 @@ export function CoachView({
 
   useEffect(() => {
     const unsub = subscribeHybridPreference(setHybridMode);
-    void detectOnDeviceModelStatus().then(setOnDeviceStatus);
+    void detectOnDeviceModelStatus().then((status) => {
+      setOnDeviceStatus(status);
+      if (status !== 'available' && getHybridPreference() === 'only_on_device') {
+        setHybridPreference('prefer_on_device');
+      }
+    });
     return unsub;
   }, []);
 
@@ -99,11 +110,17 @@ export function CoachView({
     [student.displayName, googleDisplayName]
   );
   const firstName = getFirstName(effectiveDisplayName);
+  const cleanGoalTagline = useMemo(
+    () => formatCleanGoalTagline(student.role, student.explorer_profile?.qualification),
+    [student.role, student.explorer_profile?.qualification]
+  );
   const readinessTotal = computeReadinessScore(student).total;
   const mission = getNextMission(student);
   const starters = useMemo(() => buildContextualStarters(student), [student]);
   const streamingClean = useMemo(() => parseCoachFollowUps(streamingText).body, [streamingText]);
   const piiWarnings = useMemo(() => detectSensitivePersonalData(input), [input]);
+  const effectiveInferenceMode: HybridInferencePreference =
+    onDeviceStatus !== 'available' && hybridMode === 'only_on_device' ? 'only_in_cloud' : hybridMode;
   const activeStyleMeta = useMemo(
     () => COACH_ANSWER_STYLE_OPTIONS.find((s) => s.id === answerStyle) || COACH_ANSWER_STYLE_OPTIONS[0],
     [answerStyle]
@@ -151,7 +168,8 @@ export function CoachView({
 
       // Step 1 (Local-first, 0 AI quota): Only treat as a goal if it looks like a goal, NOT a real student question
       if (student.step === 'ask_role' && !isDirectStudentQuestion(text)) {
-        const cleanedRole = text.replace(/[\r\n<>]+/g, ' ').trim().slice(0, 120);
+        const sanitizedRaw = text.replace(/[\r\n<>]+/g, ' ').trim().slice(0, 120);
+        const cleanedRole = formatCleanGoalTagline(sanitizedRaw, student.explorer_profile?.qualification) || sanitizedRaw;
         const nameGreeting = firstName ? `, ${firstName}` : '';
         const replyText =
           `Great choice${nameGreeting} — let us focus on **${cleanedRole}**.\n\n` +
@@ -219,9 +237,22 @@ export function CoachView({
       const controller = new AbortController();
       streamAbortRef.current = controller;
 
+      const routingLabel =
+        effectiveInferenceMode === 'only_on_device' && onDeviceStatus === 'available'
+          ? 'On-device · Gemini Nano'
+          : effectiveInferenceMode === 'prefer_on_device' && onDeviceStatus === 'available'
+            ? 'Hybrid · Gemini Nano + Firebase AI Logic'
+            : 'Cloud · Firebase AI Logic';
+
+      const contextVars = buildCoachRuntimeVars(student, {
+        overrideName: effectiveDisplayName,
+        routingMode: routingLabel,
+      });
+
       const context = buildPersonalizedCoachContext(student, {
         overrideName: effectiveDisplayName,
         question: text,
+        routingMode: routingLabel,
       });
 
       const res = await api.coachReplyStream(
@@ -232,9 +263,10 @@ export function CoachView({
           context,
           useSearch,
           replyLanguage,
-          inferenceMode: hybridMode,
+          inferenceMode: effectiveInferenceMode,
           studentName: effectiveDisplayName,
           answerStyle: chosenStyle,
+          contextVars,
         },
         (accumulated) => {
           latestStreamed = accumulated;
@@ -324,7 +356,7 @@ export function CoachView({
               {firstName ? `Hi, ${firstName}` : 'Madam Shama'}
             </h1>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
-              <span>{student.role || 'Ask any doubt or share your exam goal'}</span>
+              <span>{cleanGoalTagline || 'Ask any doubt or share your exam goal'}</span>
               {student.syllabi.length > 0 && (
                 <>
                   <span aria-hidden="true" className="text-slate-300">·</span>
@@ -382,8 +414,8 @@ export function CoachView({
       {/* Main Conversation Workspace (Above the Fold) */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         {/* Quiet Next-Step Cue */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 text-xs text-slate-600">
-          <span className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs text-slate-600 sm:px-5">
+          <span className="min-w-0 flex-1 leading-snug">
             <strong className="font-medium text-slate-900">Next step:</strong> {mission.text}
           </span>
           <button
@@ -484,7 +516,11 @@ export function CoachView({
                       )}
                       {m.inferenceSource && (
                         <span className="ml-auto text-[11px] text-slate-400">
-                          {m.inferenceSource === 'on_device' ? 'On-device · Gemini Nano' : 'Cloud · Firebase AI Logic'}
+                          {m.inferenceSource === 'on_device'
+                            ? 'On-device · Gemini Nano'
+                            : m.inferenceSource === 'server_api'
+                              ? 'Cloud · Gemini API'
+                              : 'Cloud · Firebase AI Logic'}
                         </span>
                       )}
                     </div>
@@ -552,8 +588,8 @@ export function CoachView({
                   }}
                   className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-teal-600 hover:bg-teal-50/40"
                 >
-                  <div className="text-xs font-semibold text-slate-900">{starter.label}</div>
-                  <div className="mt-0.5 line-clamp-1 text-[11px] text-slate-500">{starter.prompt}</div>
+                  <div className="text-xs font-semibold leading-snug text-slate-900">{starter.label}</div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-slate-500">{starter.prompt}</div>
                 </button>
               ))}
             </div>
@@ -634,12 +670,12 @@ export function CoachView({
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 answerStyle === 'quiz_me'
-                  ? 'Type a topic you want to be quizzed on...'
+                  ? 'Topic to quiz you on…'
                   : answerStyle === 'step_by_step'
-                    ? 'Paste a tough concept or numerical to break down...'
+                    ? 'Tough concept or numerical…'
                     : answerStyle === 'action_plan'
-                      ? 'Share your exam date or daily study time...'
-                      : 'Ask any question, subject doubt, or career goal...'
+                      ? 'Exam date or daily study time…'
+                      : 'Ask a doubt or career goal…'
               }
               className="min-h-[44px] flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
             />
@@ -703,29 +739,51 @@ export function CoachView({
                     { id: 'only_on_device', label: 'On-device' },
                     { id: 'only_in_cloud', label: 'Cloud' },
                   ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={hybridMode === opt.id}
-                    title={
-                      onDeviceStatus === 'available'
-                        ? 'Chrome Gemini Nano ready'
-                        : 'Uses cloud fallback via Firebase AI Logic when Gemini Nano is unavailable'
-                    }
-                    onClick={() => setHybridPreference(opt.id)}
-                    className={`rounded px-1.5 py-0.5 text-[11px] transition-colors ${
-                      hybridMode === opt.id
-                        ? 'font-semibold text-teal-800 underline decoration-teal-600/50 underline-offset-2'
-                        : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                ).map((opt) => {
+                  const isOnDeviceUnavailable = opt.id === 'only_on_device' && onDeviceStatus !== 'available';
+                  const isActive =
+                    isOnDeviceUnavailable
+                      ? false
+                      : opt.id === 'only_in_cloud' && onDeviceStatus !== 'available' && hybridMode === 'only_on_device'
+                        ? true
+                        : hybridMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isOnDeviceUnavailable}
+                      aria-pressed={isActive}
+                      title={
+                        isOnDeviceUnavailable
+                          ? 'On-device not available on this device — using Cloud fallback.'
+                          : onDeviceStatus === 'available'
+                            ? 'Chrome Gemini Nano ready'
+                            : 'Uses Cloud fallback when Gemini Nano is unavailable'
+                      }
+                      onClick={() => {
+                        if (!isOnDeviceUnavailable) setHybridPreference(opt.id);
+                      }}
+                      className={`rounded px-1.5 py-0.5 text-[11px] transition-colors ${
+                        isOnDeviceUnavailable
+                          ? 'cursor-not-allowed text-slate-300 line-through decoration-slate-300/80'
+                          : isActive
+                            ? 'font-semibold text-teal-800 underline decoration-teal-600/50 underline-offset-2'
+                            : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
+
+          {onDeviceStatus !== 'available' && (
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              On-device not available on this device — using Cloud fallback.
+            </p>
+          )}
         </form>
       </section>
 
